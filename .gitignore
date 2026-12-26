@@ -1,0 +1,61 @@
+# 分析产物 / 样本数据
+data/
+results/
+captures/
+*.png
+*.jpg
+*.tif
+*.tiff
+!docs/**/*.png
+
+# Flutter / Dart
+.dart_tool/
+.packages
+.pub-cache/
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+
+# Android
+.gradle/
+local.properties
+*.apk
+*.aab
+*.jks
+*.keystore
+.cxx/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# DSH / 本地配置
+.dsh/
+.dsh-*/
+sessions/
+*.session.jsonl.zstd
+
+# 凭据，严禁入库
+.env
+.env.*
+*.credentials.yaml
+*.pem
+*.key
+secrets.*
+
+# IDE / OS
+.vscode/
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+
+# 日志
+*.log
+logs/
