@@ -1,0 +1,340 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:yaml/yaml.dart';
+
+import 'version.dart';
+
+enum ParamStatus { uncalibrated, calibrated }
+
+extension ParamStatusInfo on ParamStatus {
+  String get wireName => name;
+}
+
+ParamStatus parseParamStatus(String value) => switch (value) {
+  'uncalibrated' => ParamStatus.uncalibrated,
+  'calibrated' => ParamStatus.calibrated,
+  _ => throw FormatException('Invalid parameter status: $value'),
+};
+
+class ParamValue {
+  ParamValue({
+    required this.value,
+    required this.status,
+    required List<String> calibrationGelIds,
+  }) : calibrationGelIds = List<String>.unmodifiable(calibrationGelIds) {
+    if (value is! num && value is! String) {
+      throw FormatException('Parameter value must be num or String');
+    }
+    if (status == ParamStatus.calibrated && calibrationGelIds.isEmpty) {
+      throw FormatException(
+        'calibrated parameter must list calibration gel ids',
+      );
+    }
+    if (status == ParamStatus.uncalibrated && calibrationGelIds.isNotEmpty) {
+      throw FormatException(
+        'uncalibrated parameter must have empty calibration_gel_ids',
+      );
+    }
+    if (calibrationGelIds.any((id) => id.trim().isEmpty)) {
+      throw FormatException('calibration_gel_ids must not contain empty ids');
+    }
+    if (calibrationGelIds.toSet().length != calibrationGelIds.length) {
+      throw FormatException('calibration_gel_ids contains duplicates');
+    }
+  }
+
+  final Object value;
+  final ParamStatus status;
+  final List<String> calibrationGelIds;
+
+  Map<String, Object?> toCanonicalMap() => <String, Object?>{
+    'calibration_gel_ids': calibrationGelIds,
+    'status': status.wireName,
+    'value': value,
+  };
+}
+
+/// Effective configuration loaded from `config/algorithm.yaml`.
+class AnalysisParams {
+  AnalysisParams({
+    required this.algoVersion,
+    required this.schemaVersion,
+    required Map<String, ParamValue> params,
+    required this.configSha256,
+  }) : params = Map<String, ParamValue>.unmodifiable(params);
+
+  static const List<String> requiredParamKeys = <String>[
+    'band_threshold_sigma',
+    'min_band_height_px',
+    'min_band_width_ratio',
+    'background_window_px',
+    'r2_threshold',
+    'size_unit',
+  ];
+
+  final String algoVersion;
+  final String schemaVersion;
+  final Map<String, ParamValue> params;
+
+  /// First 16 lowercase hex chars of SHA-256 over canonical YAML text.
+  final String configSha256;
+
+  factory AnalysisParams.loadFromFile(String path) {
+    return AnalysisParams.loadFromString(
+      File(path).readAsStringSync(),
+      sourceName: path,
+    );
+  }
+
+  factory AnalysisParams.loadFromString(String source, {String? sourceName}) {
+    final Object? parsed;
+    try {
+      parsed = loadYaml(source);
+    } on YamlException catch (error) {
+      throw FormatException(
+        'Invalid YAML${sourceName == null ? '' : ' in $sourceName'}: $error',
+      );
+    }
+    final map = _asStringKeyedMap(parsed, 'config root');
+    final algo = map['algo_version'];
+    final schema = map['schema_version'];
+    final rawParams = map['params'];
+    if (algo is! String ||
+        schema is! String ||
+        rawParams is! Map<Object?, Object?>) {
+      throw const FormatException(
+        'Config requires string algo_version, schema_version and a params mapping',
+      );
+    }
+    AlgorithmVersion.parse(algo);
+    final plugin = <String, ParamValue>{};
+    for (final entry in rawParams.entries) {
+      final key = entry.key;
+      if (key is! String) {
+        throw const FormatException('Parameter keys must be strings');
+      }
+      final valueMap = _asStringKeyedMap(entry.value, 'params.$key');
+      if (!valueMap.containsKey('value') ||
+          !valueMap.containsKey('status') ||
+          !valueMap.containsKey('calibration_gel_ids')) {
+        throw FormatException(
+          'Parameter $key needs value/status/calibration_gel_ids',
+        );
+      }
+      final rawStatus = valueMap['status'];
+      if (rawStatus is! String) {
+        throw FormatException('Invalid parameter status for $key');
+      }
+      final status = parseParamStatus(rawStatus);
+      final rawIds = valueMap['calibration_gel_ids'];
+      if (rawIds is! List<Object?>) {
+        throw FormatException('calibration_gel_ids for $key must be a list');
+      }
+      final ids = <String>[];
+      for (final id in rawIds) {
+        if (id is! String) {
+          throw FormatException(
+            'calibration_gel_ids for $key must contain strings',
+          );
+        }
+        ids.add(id);
+      }
+      plugin[key] = ParamValue(
+        value: valueMap['value'] as Object,
+        status: status,
+        calibrationGelIds: ids,
+      );
+    }
+    for (final required in requiredParamKeys) {
+      if (!plugin.containsKey(required)) {
+        throw FormatException('Missing required parameter: $required');
+      }
+    }
+    final canonical = canonicalizeConfig(map);
+    final hash = sha256
+        .convert(utf8.encode(canonical))
+        .toString()
+        .substring(0, 16);
+    return AnalysisParams(
+      algoVersion: algo,
+      schemaVersion: schema,
+      params: plugin,
+      configSha256: hash,
+    );
+  }
+
+  bool get allCalibrated =>
+      params.values.every((value) => value.status == ParamStatus.calibrated);
+
+  List<String> get uncalibratedKeys => <String>[
+    for (final entry in params.entries)
+      if (entry.value.status == ParamStatus.uncalibrated) entry.key,
+  ];
+
+  double number(String key) {
+    final value = params[key]?.value;
+    if (value is! num) {
+      throw StateError('Parameter $key is not numeric');
+    }
+    return value.toDouble();
+  }
+
+  String get sizeUnit {
+    final value = params['size_unit']?.value;
+    if (value is! String) {
+      throw StateError('Parameter size_unit is not a string');
+    }
+    return value;
+  }
+
+  double get r2Threshold => number('r2_threshold');
+
+  int get backgroundWindowPx => number('background_window_px').round();
+
+  /// Sorted plain representation used for canonical text / comparisons.
+  Map<String, Object?> toCanonicalMap() {
+    final sortedParams = <String, Object?>{};
+    final keys = params.keys.toList()..sort();
+    for (final key in keys) {
+      sortedParams[key] = params[key]!.toCanonicalMap();
+    }
+    return <String, Object?>{
+      'algo_version': algoVersion,
+      'params': sortedParams,
+      'schema_version': schemaVersion,
+    };
+  }
+
+  String canonicalText() => canonicalizeConfig(toCanonicalMap());
+
+  /// Returns a copy whose parameters are all marked calibrated and whose
+  /// config hash is recomputed. Used by calibrated-contract tests and by a
+  /// future calibration workflow; callers must supply real gel ids in the
+  /// latter case.
+  AnalysisParams withAllCalibrated({String calibrationGelId = 'TEST-GEL-001'}) {
+    final next = <String, ParamValue>{
+      for (final entry in params.entries)
+        entry.key: ParamValue(
+          value: entry.value.value,
+          status: ParamStatus.calibrated,
+          calibrationGelIds: <String>[calibrationGelId],
+        ),
+    };
+    final map = <String, Object?>{
+      'algo_version': algoVersion,
+      'params': <String, Object?>{
+        for (final key in (next.keys.toList()..sort()))
+          key: next[key]!.toCanonicalMap(),
+      },
+      'schema_version': schemaVersion,
+    };
+    final hash = sha256
+        .convert(utf8.encode(canonicalizeConfig(map)))
+        .toString()
+        .substring(0, 16);
+    return AnalysisParams(
+      algoVersion: algoVersion,
+      schemaVersion: schemaVersion,
+      params: next,
+      configSha256: hash,
+    );
+  }
+
+  static Map<String, Object?> _asStringKeyedMap(Object? value, String label) {
+    if (value is! Map<Object?, Object?>) {
+      throw FormatException('$label must be a mapping');
+    }
+    final out = <String, Object?>{};
+    for (final entry in value.entries) {
+      final key = entry.key;
+      if (key is! String) {
+        throw FormatException('$label has a non-string key');
+      }
+      out[key] = _plain(entry.value);
+    }
+    return out;
+  }
+
+  static Object? _plain(Object? value) {
+    if (value is Map<Object?, Object?>) {
+      return _asStringKeyedMap(value, 'value');
+    }
+    if (value is List<Object?>) return value.map(_plain).toList();
+    return value;
+  }
+}
+
+/// Canonical YAML text: sorted keys, 2-space indentation, LF, no BOM, no
+/// comments. Scalars keep their YAML type; strings are double quoted.
+String canonicalizeConfig(Object? config) {
+  final buffer = StringBuffer();
+  _emitYaml(buffer, config, 0);
+  return buffer.toString();
+}
+
+void _emitYaml(StringBuffer buffer, Object? value, int indent) {
+  final pad = ' ' * indent;
+  if (value is Map) {
+    if (value.isEmpty) {
+      buffer.write('{}');
+      return;
+    }
+    final keys = value.keys.map((key) {
+      if (key is! String) {
+        throw const FormatException('YAML keys must be strings');
+      }
+      return key;
+    }).toList()..sort();
+    var first = true;
+    for (final key in keys) {
+      if (!first) buffer.write('\n');
+      first = false;
+      buffer.write('$pad$key:');
+      final child = value[key];
+      if (child is Map || child is List) {
+        final isEmpty = child is Map ? child.isEmpty : (child as List).isEmpty;
+        if (isEmpty) {
+          buffer.write(child is Map ? ' {}' : ' []');
+        } else {
+          buffer.write('\n');
+          _emitYaml(buffer, child, indent + 2);
+        }
+      } else {
+        buffer.write(' ${_scalar(child)}');
+      }
+    }
+  } else if (value is List) {
+    if (value.isEmpty) {
+      buffer.write('[]');
+      return;
+    }
+    for (var i = 0; i < value.length; i++) {
+      if (i > 0) buffer.write('\n');
+      final child = value[i];
+      if (child is Map || child is List) {
+        buffer.write('$pad-');
+        if (child is Map) {
+          buffer.write('\n');
+          _emitYaml(buffer, child, indent + 2);
+        } else {
+          buffer.write(' ');
+          _emitYaml(buffer, child, indent + 2);
+        }
+      } else {
+        buffer.write('$pad- ${_scalar(child)}');
+      }
+    }
+  } else {
+    buffer.write(pad);
+    buffer.write(_scalar(value));
+  }
+}
+
+String _scalar(Object? value) {
+  if (value == null) return 'null';
+  if (value is String) return jsonEncode(value);
+  if (value is num || value is bool) return value.toString();
+  throw FormatException('Unsupported YAML scalar: ${value.runtimeType}');
+}

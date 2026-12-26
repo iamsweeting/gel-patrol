@@ -59,3 +59,22 @@ Thumbs.db
 # 日志
 *.log
 logs/
+
+# Flutter 生成文件补充（保留上方全部原有规则）
+*.class
+*.swp
+*.ipr
+*.iws
+.atom/
+.build/
+.buildlog/
+.history
+.svn/
+**/doc/api/
+.pub/
+/coverage/
+app.*.symbols
+app.*.map.json
+/android/app/debug
+/android/app/profile
+/android/app/release

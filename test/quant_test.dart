@@ -1,0 +1,182 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:gel_patrol/domain/models/band.dart';
+import 'package:gel_patrol/domain/models/lane.dart';
+import 'package:gel_patrol/domain/quant.dart';
+
+Band band({
+  int laneIndex = 2,
+  double area = 100,
+  double peak = 100,
+  double y = 200,
+  SizeStatus status = SizeStatus.ok,
+}) => Band(
+  laneIndex: laneIndex,
+  yTop: y - 5,
+  yBottom: y + 5,
+  yCenter: y,
+  rf: 0.5,
+  areaAu: area,
+  peakHeight: peak,
+  sizeValue: 100,
+  unit: 'bp',
+  sizeStatus: status,
+  relativePercent: null,
+);
+
+Lane sampleLane({int index = 2}) => Lane(
+  index: index,
+  xLeft: 10,
+  xRight: 20,
+  xCenter: 15,
+  role: LaneRole.sample,
+  sampleId: 'S001',
+  bandCount: 3,
+);
+
+void main() {
+  test('area_au 逐像素截断：负偏差不抵扣正信号', () {
+    final image = Gray8Image(<List<int>>[
+      <int>[10, 5, 20, 10],
+      <int>[10, 5, 20, 10],
+      <int>[10, 5, 20, 10],
+    ]);
+    final area = areaAu(
+      image: image,
+      laneLeft: 1,
+      laneRight: 3,
+      bandTop: 0,
+      bandBottom: 3,
+      backgroundWindowPx: 1,
+    );
+    // Per pixel: max(0,-5)+max(0,10)=10 per row, total 30.
+    // Clamping only the total would produce 3 * (25-20) = 15.
+    expect(area, 30);
+    expect(area, isNot(15));
+  });
+
+  test('background_window 变化不改变平坦区域的 area_au', () {
+    final flat = Gray8Image(
+      List<List<int>>.generate(6, (_) => List<int>.filled(8, 120)),
+    );
+    for (final window in <int>[1, 2, 3, 5]) {
+      final area = areaAu(
+        image: flat,
+        laneLeft: 2,
+        laneRight: 6,
+        bandTop: 1,
+        bandBottom: 5,
+        backgroundWindowPx: window,
+      );
+      expect(area, 0, reason: 'window=$window');
+    }
+  });
+
+  test('16-bit 输入线性映射到 0..255', () {
+    expect(map16To8(0), 0);
+    expect(map16To8(65535), 255);
+    expect(map16To8(32768), 128);
+    expect(map16To8(1000), 4); // low values are not auto-stretched
+    final mapped = Gray8Image.from16Bit(<List<int>>[
+      <int>[0, 32768, 65535],
+    ]);
+    expect(mapped.rows.single, <int>[0, 128, 255]);
+    expect(() => map16To8(65536), throwsRangeError);
+  });
+
+  test('蛋白胶极性归一后 area_au 与亮带暗底一致', () {
+    // Dark bands on a bright background (raw values), same shape as the
+    // synthetic bright-on-dark reference below.
+    final darkProtein = Gray8Image(<List<int>>[
+      <int>[200, 200, 200, 200],
+      <int>[200, 180, 180, 200],
+      <int>[200, 180, 180, 200],
+      <int>[200, 200, 200, 200],
+    ]);
+    final brightReference = Gray8Image(<List<int>>[
+      <int>[10, 10, 10, 10],
+      <int>[10, 30, 30, 10],
+      <int>[10, 30, 30, 10],
+      <int>[10, 10, 10, 10],
+    ]);
+    final normalized = applyPolarity(darkProtein, inverted: true);
+    double measure(Gray8Image image) => areaAu(
+      image: image,
+      laneLeft: 1,
+      laneRight: 3,
+      bandTop: 1,
+      bandBottom: 3,
+      backgroundWindowPx: 1,
+    );
+    expect(measure(normalized), measure(brightReference));
+    expect(measure(normalized), 80);
+    expect(
+      identical(
+        applyPolarity(brightReference, inverted: false),
+        brightReference,
+      ),
+      isTrue,
+    );
+  });
+
+  test('相对百分比分母包含 below_loq 与 saturated，marker 不参与', () {
+    final marker = Lane(
+      index: 1,
+      xLeft: 0,
+      xRight: 10,
+      xCenter: 5,
+      role: LaneRole.marker,
+      sampleId: null,
+      bandCount: 1,
+    );
+    final sample = sampleLane();
+    final bands = <Band>[
+      band(laneIndex: 1, area: 999, status: SizeStatus.na),
+      band(laneIndex: 2, area: 50, status: SizeStatus.ok),
+      band(laneIndex: 2, area: 30, status: SizeStatus.belowLoq),
+      band(laneIndex: 2, area: 20, status: SizeStatus.saturated),
+    ];
+    final assigned = assignRelativePercentages(
+      lanes: <Lane>[marker, sample],
+      bands: bands,
+    );
+    expect(assigned[0].relativePercent, isNull);
+    expect(assigned[1].relativePercent, closeTo(50, 1e-9));
+    expect(assigned[2].relativePercent, closeTo(30, 1e-9));
+    expect(assigned[3].relativePercent, closeTo(20, 1e-9));
+    expect(
+      assigned.skip(1).fold<double>(0, (sum, b) => sum + b.relativePercent!),
+      closeTo(100, 1e-9),
+    );
+    // No band in the sample lane => null, never zero.
+    expect(
+      relativePercentagesForLane(lane: sample, laneBands: const <Band>[]),
+      isEmpty,
+    );
+    expect(
+      relativePercentagesForLane(lane: marker, laneBands: <Band>[bands.first]),
+      <double?>[null],
+    );
+  });
+
+  test('主带并列时按峰高、y 中心、sample_id 依次打破平局', () {
+    final low = band(area: 100, peak: 90, y: 200);
+    final tall = band(area: 100, peak: 100, y: 100);
+    expect(mainBandIndex(<Band>[low, tall]), 1); // peak height wins
+
+    final upper = band(area: 100, peak: 100, y: 100);
+    final lower = band(area: 100, peak: 100, y: 200);
+    expect(mainBandIndex(<Band>[upper, lower]), 1); // lower y center wins
+
+    expect(
+      compareMainBandCandidates(
+        band(area: 100, peak: 100, y: 200),
+        band(area: 100, peak: 100, y: 200),
+        sampleIdA: 'B',
+        sampleIdB: 'A',
+      ),
+      greaterThan(0), // A ranks ahead of B on sample-id dictionary order
+    );
+    expect(mainBandIndex(<Band>[band(area: 10), band(area: 20)]), 1);
+    expect(mainBandIndex(const <Band>[]), isNull);
+  });
+}

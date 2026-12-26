@@ -1,0 +1,247 @@
+import 'dart:math' as math;
+
+import 'models/band.dart';
+import 'models/lane.dart';
+
+/// 8-bit grayscale pixels, stored row-major as `rows[y][x]`.
+class Gray8Image {
+  Gray8Image(List<List<int>> rows)
+    : rows = List<List<int>>.unmodifiable(
+        rows.map((row) => List<int>.unmodifiable(row)).toList(growable: false),
+      ) {
+    if (rows.isEmpty || rows.first.isEmpty) {
+      throw ArgumentError('Gray8Image must not be empty');
+    }
+    final width = rows.first.length;
+    for (final row in rows) {
+      if (row.length != width) {
+        throw ArgumentError('Gray8Image rows must have equal width');
+      }
+      for (final value in row) {
+        if (value < 0 || value > 255) {
+          throw RangeError.range(value, 0, 255, 'gray8');
+        }
+      }
+    }
+  }
+
+  final List<List<int>> rows;
+
+  int get height => rows.length;
+  int get width => rows.first.length;
+
+  int valueAt(int x, int y) => rows[y][x];
+
+  Gray8Image inverted() => copyWithGray((value) => 255 - value);
+
+  Gray8Image copyWithGray(int Function(int value) transform) => Gray8Image(
+    <List<int>>[
+      for (final row in rows) <int>[for (final value in row) transform(value)],
+    ],
+  );
+
+  /// Full-scale linear mapping from 16-bit to 0..255; no auto gain.
+  factory Gray8Image.from16Bit(List<List<int>> values) {
+    final converted = <List<int>>[];
+    for (final row in values) {
+      final out = <int>[];
+      for (final value in row) {
+        out.add(map16To8(value));
+      }
+      converted.add(out);
+    }
+    return Gray8Image(converted);
+  }
+}
+
+/// `I8 = round(I16 / 65535 * 255)`, clamped only at the 16-bit input bounds.
+int map16To8(int value) {
+  if (value < 0 || value > 65535) {
+    throw RangeError.range(value, 0, 65535, 'value');
+  }
+  return (value / 65535 * 255).round();
+}
+
+/// Applies the explicit protein-gel polarity normalization.
+///
+/// `inverted == true` computes `255 - gray`; otherwise the image is unchanged.
+Gray8Image applyPolarity(Gray8Image image, {required bool inverted}) =>
+    inverted ? image.inverted() : image;
+
+double _median(List<int> values) {
+  if (values.isEmpty) {
+    throw ArgumentError('Cannot take median of an empty background window');
+  }
+  final sorted = List<int>.from(values)..sort();
+  final middle = sorted.length ~/ 2;
+  if (sorted.length.isOdd) return sorted[middle].toDouble();
+  return (sorted[middle - 1] + sorted[middle]) / 2.0;
+}
+
+/// `B_lane(y)`: median of the pixels in up to
+/// `background_window_px` columns immediately to the left and right of the
+/// lane at row `y`. Columns outside the image are skipped.
+double laneBackgroundAt(
+  Gray8Image image, {
+  required int y,
+  required int laneLeft,
+  required int laneRight,
+  required int backgroundWindowPx,
+}) {
+  if (backgroundWindowPx < 1) {
+    throw ArgumentError.value(
+      backgroundWindowPx,
+      'backgroundWindowPx',
+      'must be >= 1',
+    );
+  }
+  if (y < 0 || y >= image.height) {
+    throw RangeError.range(y, 0, image.height - 1, 'y');
+  }
+  if (laneLeft < 0 || laneRight > image.width || laneRight <= laneLeft) {
+    throw ArgumentError('Invalid lane column bounds');
+  }
+  final values = <int>[];
+  final leftStart = math.max(0, laneLeft - backgroundWindowPx);
+  for (var x = leftStart; x < laneLeft; x++) {
+    values.add(image.rows[y][x]);
+  }
+  final rightEnd = math.min(image.width, laneRight + backgroundWindowPx);
+  for (var x = laneRight; x < rightEnd; x++) {
+    values.add(image.rows[y][x]);
+  }
+  if (values.isEmpty) {
+    throw ArgumentError('No background columns available around the lane');
+  }
+  return _median(values);
+}
+
+/// The fixed `area_au` definition:
+///
+/// `Σ over band pixels of max(0, I(x,y) - B_lane(y))`
+///
+/// The clamp is per-pixel. `laneRight` and `bandBottom` are exclusive.
+/// [image] is already 8-bit and polarity-normalized.
+double areaAu({
+  required Gray8Image image,
+  required int laneLeft,
+  required int laneRight,
+  required int bandTop,
+  required int bandBottom,
+  required int backgroundWindowPx,
+}) {
+  if (backgroundWindowPx < 1) {
+    throw ArgumentError.value(
+      backgroundWindowPx,
+      'backgroundWindowPx',
+      'must be >= 1',
+    );
+  }
+  if (laneLeft < 0 ||
+      laneRight > image.width ||
+      laneRight <= laneLeft ||
+      bandTop < 0 ||
+      bandBottom > image.height ||
+      bandBottom <= bandTop) {
+    throw ArgumentError('Invalid lane or band bounds');
+  }
+  var total = 0.0;
+  for (var y = bandTop; y < bandBottom; y++) {
+    final background = laneBackgroundAt(
+      image,
+      y: y,
+      laneLeft: laneLeft,
+      laneRight: laneRight,
+      backgroundWindowPx: backgroundWindowPx,
+    );
+    for (var x = laneLeft; x < laneRight; x++) {
+      final corrected = image.rows[y][x] - background;
+      if (corrected > 0) total += corrected;
+    }
+  }
+  return total;
+}
+
+/// Relative percentages for one sample lane. Marker/empty lanes return null
+/// for every band. The denominator is the sum of `areaAu` over **all** bands
+/// in this sample lane (below_loq and saturated included).
+List<double?> relativePercentagesForLane({
+  required Lane lane,
+  required List<Band> laneBands,
+}) {
+  if (lane.role != LaneRole.sample) {
+    return List<double?>.filled(laneBands.length, null);
+  }
+  final total = laneBands.fold<double>(0, (sum, band) => sum + band.areaAu);
+  if (laneBands.isEmpty || total <= 0) {
+    return List<double?>.filled(laneBands.length, null);
+  }
+  return <double?>[for (final band in laneBands) band.areaAu / total * 100.0];
+}
+
+/// Recomputes `relativePercent` for every band from its lane's full set.
+List<Band> assignRelativePercentages({
+  required List<Lane> lanes,
+  required List<Band> bands,
+}) {
+  final byLane = <int, List<Band>>{};
+  for (final band in bands) {
+    byLane.putIfAbsent(band.laneIndex, () => <Band>[]).add(band);
+  }
+  final result = <Band>[];
+  for (final lane in lanes) {
+    final laneBands = byLane[lane.index] ?? const <Band>[];
+    final percentages = relativePercentagesForLane(
+      lane: lane,
+      laneBands: laneBands,
+    );
+    for (var i = 0; i < laneBands.length; i++) {
+      result.add(laneBands[i].copyWith(relativePercent: percentages[i]));
+    }
+  }
+  // Preserve bands whose lane was not listed (defensive; valid input has none).
+  final handled = lanes.map((e) => e.index).toSet();
+  for (final band in bands) {
+    if (!handled.contains(band.laneIndex)) result.add(band);
+  }
+  return result;
+}
+
+/// Negative means [a] ranks ahead of [b] as the main-band candidate.
+///
+/// Order: larger area, larger peak height, lower y center (larger y),
+/// lexicographically smaller sample id. The sample-id key is included for
+/// callers comparing candidates from different lanes; within one lane it is
+/// necessarily equal.
+int compareMainBandCandidates(
+  Band a,
+  Band b, {
+  String? sampleIdA,
+  String? sampleIdB,
+}) {
+  final area = b.areaAu.compareTo(a.areaAu);
+  if (area != 0) return area;
+  final height = b.peakHeight.compareTo(a.peakHeight);
+  if (height != 0) return height;
+  final lower = b.yCenter.compareTo(a.yCenter);
+  if (lower != 0) return lower;
+  final id = (sampleIdA ?? '').compareTo(sampleIdB ?? '');
+  if (id != 0) return id;
+  return 0;
+}
+
+/// Zero-based index of the main band among [laneBands], or null for no bands.
+int? mainBandIndex(List<Band> laneBands, {String? sampleId}) {
+  if (laneBands.isEmpty) return null;
+  var best = 0;
+  for (var i = 1; i < laneBands.length; i++) {
+    final cmp = compareMainBandCandidates(
+      laneBands[i],
+      laneBands[best],
+      sampleIdA: sampleId,
+      sampleIdB: sampleId,
+    );
+    if (cmp < 0) best = i;
+  }
+  return best;
+}

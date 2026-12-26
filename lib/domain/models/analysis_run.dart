@@ -1,0 +1,254 @@
+import 'band.dart';
+import 'calibration.dart';
+import 'lane.dart';
+import 'quality.dart';
+import '../size_status_resolver.dart';
+
+/// Formats a local or UTC [DateTime] as ISO-8601 with an explicit offset.
+String formatIso8601WithOffset(DateTime value) {
+  String two(int n) => n.toString().padLeft(2, '0');
+  String three(int n) => n.toString().padLeft(3, '0');
+  final offset = value.timeZoneOffset;
+  final sign = offset.isNegative ? '-' : '+';
+  final totalMinutes = offset.inMinutes.abs();
+  final offsetText =
+      '$sign${two(totalMinutes ~/ 60)}:${two(totalMinutes % 60)}';
+  final y = value.year.toString().padLeft(4, '0');
+  final ms = three(value.millisecond);
+  return '$y-${two(value.month)}-${two(value.day)}T'
+      '${two(value.hour)}:${two(value.minute)}:${two(value.second)}'
+      '.$ms$offsetText';
+}
+
+/// Complete result of one analysis revision. All fields are pure Dart data.
+class AnalysisRun {
+  AnalysisRun({
+    this.schemaVersion = '2.0',
+    required this.analysisId,
+    required this.baseName,
+    required this.analyzedAt,
+    required this.project,
+    required this.batch,
+    required this.operator,
+    required this.algoVersion,
+    required this.revision,
+    this.parentRevision,
+    required this.paramsSnapshotSha256,
+    required this.rawFile,
+    required this.rawSha25612,
+    required this.unit,
+    required List<Lane> lanes,
+    required List<Band> bands,
+    required this.calibration,
+    required this.overallStatus,
+    List<String> statusReasons = const <String>[],
+    Map<int, int?> mainBandIndexByLane = const <int, int?>{},
+    this.quality,
+  }) : lanes = List<Lane>.unmodifiable(lanes),
+       bands = List<Band>.unmodifiable(bands),
+       statusReasons = List<String>.unmodifiable(statusReasons),
+       mainBandIndexByLane = Map<int, int?>.unmodifiable(mainBandIndexByLane) {
+    if (revision < 1 || revision > 9999) {
+      throw ArgumentError.value(revision, 'revision', 'must be 1..9999');
+    }
+    if (laneCount < 1) {
+      throw ArgumentError('AnalysisRun must contain at least one lane');
+    }
+    final laneIndexes = lanes.map((lane) => lane.index).toSet();
+    if (laneIndexes.length != lanes.length || !laneIndexes.contains(1)) {
+      throw ArgumentError('Lane indexes must be unique and include lane 1');
+    }
+    for (final band in bands) {
+      if (!laneIndexes.contains(band.laneIndex)) {
+        throw ArgumentError('Band references missing lane ${band.laneIndex}');
+      }
+    }
+  }
+
+  final String schemaVersion;
+  final String analysisId;
+
+  /// RAW basename without `RAW_` prefix / extension: project_sample_timestamp.
+  final String baseName;
+  final String analyzedAt;
+  final String project;
+  final String batch;
+  final String operator;
+  final String algoVersion;
+  final int revision;
+  final int? parentRevision;
+  final String paramsSnapshotSha256;
+  final String rawFile;
+  final String rawSha25612;
+  final String unit;
+  final List<Lane> lanes;
+  final List<Band> bands;
+  final CalibrationCurve? calibration;
+  final LaneStatus overallStatus;
+  final List<String> statusReasons;
+
+  /// Zero-based index into the bands of that lane (in input order).
+  final Map<int, int?> mainBandIndexByLane;
+  final QualityReport? quality;
+
+  int get laneCount => lanes.length;
+  int get bandCount => bands.length;
+
+  List<Band> bandsForLane(int laneIndex) => bands
+      .where((band) => band.laneIndex == laneIndex)
+      .toList(growable: false);
+
+  List<LaneStatus> get laneStatuses => <LaneStatus>[
+    for (final lane in lanes)
+      SizeStatusResolver.resolveLaneStatus(
+        lane: lane,
+        laneBands: bandsForLane(lane.index),
+      ),
+  ];
+
+  AnalysisRun copyWith({
+    String? schemaVersion,
+    String? analysisId,
+    String? baseName,
+    String? analyzedAt,
+    String? project,
+    String? batch,
+    String? operator,
+    String? algoVersion,
+    int? revision,
+    Object? parentRevision = _unsetRunValue,
+    String? paramsSnapshotSha256,
+    String? rawFile,
+    String? rawSha25612,
+    String? unit,
+    List<Lane>? lanes,
+    List<Band>? bands,
+    Object? calibration = _unsetRunValue,
+    LaneStatus? overallStatus,
+    List<String>? statusReasons,
+    Map<int, int?>? mainBandIndexByLane,
+    Object? quality = _unsetRunValue,
+  }) => AnalysisRun(
+    schemaVersion: schemaVersion ?? this.schemaVersion,
+    analysisId: analysisId ?? this.analysisId,
+    baseName: baseName ?? this.baseName,
+    analyzedAt: analyzedAt ?? this.analyzedAt,
+    project: project ?? this.project,
+    batch: batch ?? this.batch,
+    operator: operator ?? this.operator,
+    algoVersion: algoVersion ?? this.algoVersion,
+    revision: revision ?? this.revision,
+    parentRevision: identical(parentRevision, _unsetRunValue)
+        ? this.parentRevision
+        : parentRevision as int?,
+    paramsSnapshotSha256: paramsSnapshotSha256 ?? this.paramsSnapshotSha256,
+    rawFile: rawFile ?? this.rawFile,
+    rawSha25612: rawSha25612 ?? this.rawSha25612,
+    unit: unit ?? this.unit,
+    lanes: lanes ?? this.lanes,
+    bands: bands ?? this.bands,
+    calibration: identical(calibration, _unsetRunValue)
+        ? this.calibration
+        : calibration as CalibrationCurve?,
+    overallStatus: overallStatus ?? this.overallStatus,
+    statusReasons: statusReasons ?? this.statusReasons,
+    mainBandIndexByLane: mainBandIndexByLane ?? this.mainBandIndexByLane,
+    quality: identical(quality, _unsetRunValue)
+        ? this.quality
+        : quality as QualityReport?,
+  );
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'analysis_id': analysisId,
+    'algo_version': algoVersion,
+    'analyzed_at': analyzedAt,
+    'bands': bands.map((band) => band.toJson()).toList(growable: false),
+    'batch': batch,
+    'calibration': calibration?.toJson(),
+    'lanes': lanes.map((lane) => lane.toJson()).toList(growable: false),
+    'main_band_index': <Map<String, Object?>>[
+      for (final key in (mainBandIndexByLane.keys.toList()..sort()))
+        <String, Object?>{
+          'lane_index': key,
+          'band_index': mainBandIndexByLane[key],
+        },
+    ],
+    'operator': operator,
+    'overall_status': overallStatus.wireName,
+    'parent_revision': parentRevision,
+    'params_snapshot_sha256': paramsSnapshotSha256,
+    'project': project,
+    'quality': quality?.toJson(),
+    'raw_file': rawFile,
+    'raw_sha256_12': rawSha25612,
+    'revision': revision,
+    'schema_version': schemaVersion,
+    'status_reasons': statusReasons,
+    'unit': unit,
+  };
+
+  factory AnalysisRun.fromJson(Map<String, Object?> json) {
+    final rawLanes = (json['lanes'] as List<Object?>)
+        .cast<Map<String, Object?>>();
+    final rawBands = (json['bands'] as List<Object?>)
+        .cast<Map<String, Object?>>();
+    final rawMain =
+        (json['main_band_index'] as List<Object?>?) ?? const <Object?>[];
+    return AnalysisRun(
+      schemaVersion: (json['schema_version'] as String?) ?? '2.0',
+      analysisId: json['analysis_id'] as String,
+      baseName: _deriveBase(json['raw_file'] as String),
+      analyzedAt: json['analyzed_at'] as String,
+      project: json['project'] as String,
+      batch: json['batch'] as String,
+      operator: json['operator'] as String,
+      algoVersion: json['algo_version'] as String,
+      revision: json['revision'] as int,
+      parentRevision: json['parent_revision'] as int?,
+      paramsSnapshotSha256: json['params_snapshot_sha256'] as String,
+      rawFile: json['raw_file'] as String,
+      rawSha25612: json['raw_sha256_12'] as String,
+      unit: json['unit'] as String,
+      lanes: rawLanes.map(Lane.fromJson).toList(growable: false),
+      bands: rawBands.map(Band.fromJson).toList(growable: false),
+      calibration: json['calibration'] == null
+          ? null
+          : CalibrationCurve.fromJson(
+              (json['calibration'] as Map<Object?, Object?>)
+                  .cast<String, Object?>(),
+            ),
+      overallStatus: _laneStatusFromWire(json['overall_status'] as String),
+      statusReasons:
+          ((json['status_reasons'] as List<Object?>?) ?? const <Object?>[])
+              .cast<String>(),
+      mainBandIndexByLane: <int, int?>{
+        for (final raw in rawMain)
+          ((raw as Map<Object?, Object?>)['lane_index'] as int):
+              (raw['band_index'] as int?),
+      },
+      quality: json['quality'] == null
+          ? null
+          : QualityReport.fromJson(
+              (json['quality'] as Map<Object?, Object?>)
+                  .cast<String, Object?>(),
+            ),
+    );
+  }
+}
+
+LaneStatus _laneStatusFromWire(String value) => switch (value) {
+  'ok' => LaneStatus.ok,
+  'provisional' => LaneStatus.provisional,
+  'unassigned' => LaneStatus.unassigned,
+  'provisional_unassigned' => LaneStatus.provisionalUnassigned,
+  _ => throw FormatException('Unknown overall_status: $value'),
+};
+
+String _deriveBase(String rawFile) {
+  if (rawFile.startsWith('RAW_') && rawFile.endsWith('.png')) {
+    return rawFile.substring(4, rawFile.length - 4);
+  }
+  return rawFile;
+}
+
+const Object _unsetRunValue = Object();
