@@ -1,0 +1,40 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sanity:
+    name: 环境与文档自检
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: 运行环境
+        run: |
+          uname -a
+          python3 --version
+
+      - name: 文档完整性
+        run: |
+          test -f "docs/需求规格.md"
+          test -f "docs/数据规范.md"
+          echo "docs ok"
+
+      - name: 仓库内容清单
+        run: |
+          git ls-files | head -50
+          echo "文件总数: $(git ls-files | wc -l)"
