@@ -1,11 +1,12 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'models/band.dart';
 import 'models/lane.dart';
 
 /// 8-bit grayscale pixels, stored row-major as `rows[y][x]`.
 class Gray8Image {
-  Gray8Image(List<List<int>> rows)
+  Gray8Image(List<List<int>> rows, {this.sourceRgb})
     : rows = List<List<int>>.unmodifiable(
         rows.map((row) => List<int>.unmodifiable(row)).toList(growable: false),
       ) {
@@ -26,6 +27,12 @@ class Gray8Image {
   }
 
   final List<List<int>> rows;
+
+  /// Optional original RGB samples (interleaved r,g,b uint8, row-major). The
+  /// page-deviation geometry method uses the coloured pixels before grey
+  /// conversion; it is never serialized and never changes the quantitative
+  /// 8-bit grayscale values.
+  final SourceRgb8? sourceRgb;
 
   int get height => rows.length;
   int get width => rows.first.length;
@@ -52,6 +59,20 @@ class Gray8Image {
     }
     return Gray8Image(converted);
   }
+}
+
+/// Immutable interleaved RGB8 pixel buffer used only by geometry detection.
+class SourceRgb8 {
+  SourceRgb8({required this.width, required this.height, required this.bytes})
+    : assert(bytes.length == width * height * 3);
+
+  final int width;
+  final int height;
+  final Uint8List bytes;
+
+  int r(int x, int y) => bytes[(y * width + x) * 3];
+  int g(int x, int y) => bytes[(y * width + x) * 3 + 1];
+  int b(int x, int y) => bytes[(y * width + x) * 3 + 2];
 }
 
 /// `I8 = round(I16 / 65535 * 255)`, clamped only at the 16-bit input bounds.

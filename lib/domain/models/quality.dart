@@ -10,6 +10,7 @@ class QualityReport {
     required this.tiltAngleDeg,
     this.score,
     this.gateStatus,
+    this.metrics = const <String, Object?>{},
   });
 
   /// Fraction of pixels at the high clipping level, 0..1.
@@ -26,6 +27,10 @@ class QualityReport {
 
   final double? score;
   final String? gateStatus;
+
+  /// Optional diagnostics (e.g. polarity masses). Not serialized so the DATA
+  /// schema stays frozen at v0.4.
+  final Map<String, Object?> metrics;
 
   Map<String, Object?> toJson() => <String, Object?>{
     'overexposed_fraction': overexposedFraction,

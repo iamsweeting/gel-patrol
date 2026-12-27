@@ -109,3 +109,47 @@ params:
     value: 0.02
     status: uncalibrated
     calibration_gel_ids: []
+  geometry.page_deviation_gray8:
+    value: 6
+    status: uncalibrated
+    calibration_gel_ids: []
+  geometry.min_row_fraction:
+    value: 0.35
+    status: uncalibrated
+    calibration_gel_ids: []
+  geometry.min_col_fraction:
+    value: 0.35
+    status: uncalibrated
+    calibration_gel_ids: []
+  geometry.min_area_ratio:
+    value: 0.25
+    status: uncalibrated
+    calibration_gel_ids: []
+  geometry.page_patch_px:
+    value: 20
+    status: uncalibrated
+    calibration_gel_ids: []
+  geometry.max_gap_fraction:
+    value: 0.02
+    status: uncalibrated
+    calibration_gel_ids: []
+  polarity.crop_height_fraction:
+    value: 0.8
+    status: uncalibrated
+    calibration_gel_ids: []
+  polarity.crop_width_fraction:
+    value: 0.9
+    status: uncalibrated
+    calibration_gel_ids: []
+  polarity.mass_sigma_k:
+    value: 3.0
+    status: uncalibrated
+    calibration_gel_ids: []
+  polarity.ambiguous_ratio_min:
+    value: 0.8
+    status: uncalibrated
+    calibration_gel_ids: []
+  polarity.ambiguous_ratio_max:
+    value: 1.25
+    status: uncalibrated
+    calibration_gel_ids: []

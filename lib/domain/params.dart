@@ -114,6 +114,17 @@ class AnalysisParams {
     'quality.blur_laplacian_min',
     'quality.background_cv_max',
     'quality.saturation_fraction_max',
+    'geometry.page_deviation_gray8',
+    'geometry.min_row_fraction',
+    'geometry.min_col_fraction',
+    'geometry.min_area_ratio',
+    'geometry.page_patch_px',
+    'geometry.max_gap_fraction',
+    'polarity.crop_height_fraction',
+    'polarity.crop_width_fraction',
+    'polarity.mass_sigma_k',
+    'polarity.ambiguous_ratio_min',
+    'polarity.ambiguous_ratio_max',
   ];
 
   final String algoVersion;
