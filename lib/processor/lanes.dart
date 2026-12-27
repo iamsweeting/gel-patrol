@@ -28,6 +28,20 @@ class LaneBounds {
   double get width => xRight - xLeft;
 }
 
+/// Integer pixel columns used by band integration and the row profile.
+/// [LaneColumns.right] is exclusive and always greater than [LaneColumns.left].
+class LaneColumns {
+  const LaneColumns(this.left, this.right);
+  final int left;
+  final int right;
+}
+
+LaneColumns laneColumnsFor(LaneBounds lane, int imageWidth) {
+  final left = lane.xLeft.round().clamp(0, imageWidth - 1);
+  final right = lane.xRight.round().clamp(left + 1, imageWidth);
+  return LaneColumns(left, right);
+}
+
 /// Result of lane detection. [bandEvidenceByLane] is the row-profile peak list
 /// for each final lane (aligned with [bounds]); marker scoring consumes its
 /// centres and the band stage reuses the same profile definition.
@@ -496,12 +510,11 @@ LaneDetection detectLanes(RectifiedImage r, AnalysisParams p) {
   }
   final evidence = <List<RowProfilePeak>>[];
   for (final lane in bounds) {
-    final left = lane.xLeft.round().clamp(0, width - 1);
-    final right = lane.xRight.round().clamp(left + 1, width);
+    final columns = laneColumnsFor(lane, width);
     final laneProfile = computeRowProfile(
       r,
-      laneLeft: left,
-      laneRight: right,
+      laneLeft: columns.left,
+      laneRight: columns.right,
       p: p,
     );
     evidence.add(findBandPeaks(laneProfile, p));

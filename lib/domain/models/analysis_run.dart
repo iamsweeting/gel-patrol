@@ -47,10 +47,12 @@ class AnalysisRun {
     List<String> statusReasons = const <String>[],
     Map<int, int?> mainBandIndexByLane = const <int, int?>{},
     this.quality,
+    Map<String, Object?> v04Extras = const <String, Object?>{},
   }) : lanes = List<Lane>.unmodifiable(lanes),
        bands = List<Band>.unmodifiable(bands),
        statusReasons = List<String>.unmodifiable(statusReasons),
-       mainBandIndexByLane = Map<int, int?>.unmodifiable(mainBandIndexByLane) {
+       mainBandIndexByLane = Map<int, int?>.unmodifiable(mainBandIndexByLane),
+       v04Extras = Map<String, Object?>.unmodifiable(v04Extras) {
     if (revision < 1 || revision > 9999) {
       throw ArgumentError.value(revision, 'revision', 'must be 1..9999');
     }
@@ -96,6 +98,12 @@ class AnalysisRun {
   final Map<int, int?> mainBandIndexByLane;
   final QualityReport? quality;
 
+  /// Optional data-spec v0.4 root objects supplied by the real stage-3
+  /// processor (`raw_image`, `geometry`, `parameters_snapshot`,
+  /// `quantification`, `warnings`, ...). The stage-2 fake leaves this empty so
+  /// all existing stage-2 fixtures stay byte-identical.
+  final Map<String, Object?> v04Extras;
+
   int get laneCount => lanes.length;
   int get bandCount => bands.length;
 
@@ -135,6 +143,7 @@ class AnalysisRun {
     List<String>? statusReasons,
     Map<int, int?>? mainBandIndexByLane,
     Object? quality = _unsetRunValue,
+    Map<String, Object?>? v04Extras,
   }) => AnalysisRun(
     schemaVersion: schemaVersion ?? this.schemaVersion,
     paramsCalibrationStatus:
@@ -166,6 +175,7 @@ class AnalysisRun {
     quality: identical(quality, _unsetRunValue)
         ? this.quality
         : quality as QualityReport?,
+    v04Extras: v04Extras ?? this.v04Extras,
   );
 
   Map<String, Object?> toJson() => <String, Object?>{
@@ -197,6 +207,7 @@ class AnalysisRun {
     'schema_version': schemaVersion,
     'status_reasons': statusReasons,
     'unit': unit,
+    ...v04Extras,
   };
 
   factory AnalysisRun.fromJson(Map<String, Object?> json) {

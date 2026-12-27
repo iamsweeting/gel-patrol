@@ -134,6 +134,12 @@ class AnalysisParams {
     'marker.min_band_count',
     'marker.min_ladder_coverage',
     'calibration.marker_fit_r2_min',
+    'quality.weights.sharpness',
+    'quality.weights.background',
+    'quality.weights.front',
+    'quality.weights.saturation',
+    'quality.blur_laplacian_full',
+    'quality.background_quantile',
   ];
 
   final String algoVersion;
