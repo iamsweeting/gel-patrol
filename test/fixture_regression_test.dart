@@ -6,11 +6,13 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gel_patrol/domain/manifest.dart';
 import 'package:gel_patrol/domain/models/analysis_run.dart';
 import 'package:gel_patrol/domain/models/band.dart';
 import 'package:gel_patrol/domain/models/calibration.dart';
 import 'package:gel_patrol/domain/models/lane.dart';
 import 'package:gel_patrol/domain/params.dart';
+import 'package:gel_patrol/processor/result_writer.dart';
 import 'package:path/path.dart' as p;
 
 import 'p1_helpers.dart';
@@ -37,7 +39,7 @@ void main() {
     }
   });
 
-  test('L02：8 道；lane1 锚点≥5、lane7 锚点≥6；合并 R²≥0.98；两 curve 的 a/b 相对差≤15%', () {
+  test('L02：8 道；lane1 锚点≥5、lane7 锚点≥6；合并 R²≥0.98；a=截距>0、b=负斜率，两 curve 的 a/b 相对差≤15%', () {
     final run = runs[l02]!;
     expect(run.laneCount, 8);
     expect(
@@ -52,6 +54,8 @@ void main() {
     expect(anchorsFor(7), greaterThanOrEqualTo(6));
     final combined = run.calibration!;
     expect(combined.fitStatus, FitStatus.valid);
+    expect(combined.a, greaterThan(0));
+    expect(combined.b, lessThan(0));
     expect(combined.r2, greaterThanOrEqualTo(0.98));
     expect(combined.nPoints, anchorsFor(1) + anchorsFor(7));
     expect(run.unit, 'bp');
@@ -81,6 +85,10 @@ void main() {
     // Same gel / same concentration: intercept a and slope b must agree.
     expect(relativeDifference(left.a, right.a), lessThanOrEqualTo(0.15));
     expect(relativeDifference(left.b, right.b), lessThanOrEqualTo(0.15));
+    expect(left.a, greaterThan(0));
+    expect(right.a, greaterThan(0));
+    expect(left.b, lessThan(0));
+    expect(right.b, lessThan(0));
   });
 
   test('L01：7 道；锚点≥6；检出条带总数≥7', () {
@@ -110,7 +118,7 @@ void main() {
     final matchedTargets = matchedKnown.where((size) => <double>[25, 37, 50].contains(size)).toList();
     expect(matchedTargets.length, greaterThanOrEqualTo(2));
     expect(matchedKnown, containsAll(<double>[25, 37, 50]));
-    expect(run.unit, 'kDa');
+    expect(run.unit, 'kda');
     expect(run.assayType, 'protein_sds_page');
     expect(run.calibration!.fitStatus, FitStatus.valid);
     expect(run.calibration!.r2, greaterThanOrEqualTo(params.r2Threshold));
@@ -120,11 +128,12 @@ void main() {
     final mainIndex = run.mainBandIndexByLane[4];
     expect(mainIndex, isNotNull);
     final mainBand = run.bandsForLane(4)[mainIndex!];
-    expect(mainBand.sizeValue, isNotNull);
-    expect(mainBand.sizeValue!, inInclusiveRange(37.0, 50.0));
+    expect(mainBand.sizeKda, isNotNull);
+    expect(mainBand.sizeBp, isNull);
+    expect(mainBand.sizeKda!, inInclusiveRange(37.0, 50.0));
     expect(mainBand.sizeStatus, SizeStatus.provisional);
     expect(mainBand.quantStatus, QuantStatus.valid);
-    expect(mainBand.unit, 'kDa');
+    expect(mainBand.unit, 'kda');
   });
 
   test('L05：3 道；marker 锚点≥7（实测 8）', () {
@@ -136,7 +145,7 @@ void main() {
     expect(anchorCount, greaterThanOrEqualTo(7));
     expect(run.calibration!.nPoints, anchorCount);
     expect(run.calibration!.fitStatus, FitStatus.valid);
-    expect(run.unit, 'kDa');
+    expect(run.unit, 'kda');
     expect(run.assayType, 'protein_sds_page');
     expect(run.lanes.first.role, LaneRole.marker);
   });
@@ -233,6 +242,225 @@ void main() {
         final entry = element as Map<String, Object?>;
         expect(entry['status'], 'uncalibrated');
         expect(entry['calibration_gel_ids'], isEmpty);
+      }
+    }
+  });
+
+  test('P5-2a 五图：manifest 第11/12列投影 a=截距、b=负斜率（无标曲两列为空）', () {
+    for (final name in allFixtureRawNames) {
+      final run = runs[name]!;
+      final row = ManifestProjector.runRow(run);
+      expect(row, hasLength(25), reason: name);
+      final curve = run.calibration;
+      if (curve == null) {
+        expect(row[10], '', reason: '$name 第11列');
+        expect(row[11], '', reason: '$name 第12列');
+        continue;
+      }
+      expect(curve.fitStatus, FitStatus.valid, reason: name);
+      expect(curve.a, greaterThan(0), reason: '$name a 应为正截距');
+      expect(curve.b, lessThan(0), reason: '$name b 应为负斜率');
+      expect(curve.a, greaterThan(curve.b), reason: name);
+      expect(row[10], curve.a.toString(), reason: '$name 第11列 curve_a');
+      expect(row[11], curve.b.toString(), reason: '$name 第12列 curve_b');
+      expect(double.parse(row[10]), curve.a);
+      expect(double.parse(row[11]), curve.b);
+    }
+  });
+
+  test('P5-2a L02/L03/L05：marker 带 marker_assigned，marker_value_* 分列且 size_bp/size_kda 为 null', () {
+    for (final name in <String>[l02, l03, l05]) {
+      final run = runs[name]!;
+      final markerBands = <Band>[
+        for (final lane in run.lanes)
+          if (lane.role == LaneRole.marker) ...run.bandsForLane(lane.index),
+      ];
+      expect(markerBands, isNotEmpty, reason: name);
+      for (final band in markerBands) {
+        expect(band.sizeStatus, SizeStatus.markerAssigned, reason: name);
+        expect(band.quantStatus, QuantStatus.notApplicable, reason: name);
+        final json = band.toJson();
+        expect(json['size_status'], 'marker_assigned', reason: name);
+        expect(json['size_bp'], isNull, reason: name);
+        expect(json['size_kda'], isNull, reason: name);
+        expect(json.containsKey('marker_value_bp'), isTrue, reason: name);
+        expect(json.containsKey('marker_value_kda'), isTrue, reason: name);
+      }
+      final jsonBands = (run.toJson()['bands'] as List<Object?>)
+          .cast<Map<String, Object?>>();
+      if (name == l02) {
+        final lane1 = jsonBands.where((b) => b['lane_index'] == 1).toList();
+        expect(
+          lane1.where((b) => b['marker_value_bp'] != null),
+          isNotEmpty,
+        );
+        expect(lane1.every((b) => b['marker_value_kda'] == null), isTrue);
+      } else {
+        final markers = <Map<String, Object?>>[
+          for (final lane in run.lanes)
+            if (lane.role == LaneRole.marker)
+              ...jsonBands.where((b) => b['lane_index'] == lane.index),
+        ];
+        expect(
+          markers.where((b) => b['marker_value_kda'] != null),
+          isNotEmpty,
+          reason: name,
+        );
+        expect(
+          markers.every(
+            (b) => b['marker_value_bp'] == null && b['size_bp'] == null && b['size_kda'] == null,
+          ),
+          isTrue,
+          reason: name,
+        );
+      }
+      final rows = ManifestProjector.rowsFor(run);
+      final markerRows = rows.where(
+        (row) => row[2] == 'lane' && row[16] == 'marker',
+      );
+      expect(markerRows, isNotEmpty, reason: name);
+      for (final row in markerRows) {
+        // Lane/manifest level is deliberately different from band level.
+        expect(row[23], 'not_applicable', reason: '$name manifest size_status');
+        expect(row[20], '', reason: '$name marker main_band_size_unit');
+      }
+      final sampleRows = rows.where(
+        (row) => row[2] == 'lane' && row[16] == 'sample',
+      );
+      expect(
+        sampleRows.every((row) => row[23] != 'marker_assigned'),
+        isTrue,
+        reason: name,
+      );
+    }
+  });
+
+  test('P5-2a 五图：analysis_id 冒号格式、产物文件名保持旧格式、L04 geometry 回退写 auto/0/GEOMETRY_FALLBACK', () async {
+    for (final name in allFixtureRawNames) {
+      final run = runs[name]!;
+      final expectedId = 'RAW_${run.baseName}:0.1:r0001';
+      expect(run.analysisId, expectedId, reason: name);
+      expect(run.analysisId, startsWith('RAW_'));
+      final home = homes[name]!;
+      final json = jsonDecode(
+        await File(dataJsonPath(home, run)).readAsString(),
+      ) as Map<String, Object?>;
+      expect(json['analysis_id'], expectedId, reason: name);
+      final batchDir = p.join(home.path, run.project, run.batch);
+      // Artifact file names deliberately stay in the legacy spelling.
+      expect(
+        await File(
+          p.join(batchDir, 'data', 'DATA_${run.baseName}_v0.1_r0001.json'),
+        ).exists(),
+        isTrue,
+        reason: name,
+      );
+      expect(
+        await File(
+          p.join(batchDir, 'annot', 'ANNOT_${run.baseName}_v0.1_r0001.png'),
+        ).exists(),
+        isTrue,
+        reason: name,
+      );
+      final manifestLines = (await File(
+        p.join(batchDir, 'manifest.csv'),
+      ).readAsString()).split('\n').where((line) => line.isNotEmpty).toList();
+      final runLine = manifestLines.firstWhere(
+        (line) => line.split(',')[2] == 'run',
+      );
+      expect(runLine.split(',')[0], expectedId, reason: name);
+      final csvRows = ResultWriter.encodeDataCsv(run)
+          .split('\n')
+          .where((line) => line.isNotEmpty)
+          .map((line) => line.split(','))
+          .toList();
+      for (final row in csvRows.skip(1)) {
+        expect(row[0], expectedId, reason: name);
+      }
+      final geometry = json['geometry'] as Map<String, Object?>;
+      if (name == l04) {
+        expect(geometry['method'], 'auto', reason: name);
+        expect(geometry['confidence'], 0.0, reason: name);
+        final warnings = (json['warnings'] as List<Object?>)
+            .cast<Map<String, Object?>>();
+        expect(
+          warnings.any(
+            (w) => w['code'] == 'GEOMETRY_FALLBACK' && w['module'] == 'geometry',
+          ),
+          isTrue,
+          reason: name,
+        );
+        expect(jsonEncode(json), isNot(contains('fallback_full_frame')));
+      } else {
+        expect(geometry['method'], 'auto', reason: name);
+        expect(geometry['confidence'], 1.0, reason: name);
+      }
+    }
+  });
+
+  test('P5-2a 单位线上值：蛋白图 bp/kda 小写且 DATA/CSV/manifest 无 kDa 驼峰；bands 不再写通用 size_value+unit', () {
+    for (final name in allFixtureRawNames) {
+      final run = runs[name]!;
+      final expectedUnit = (name == l03 || name == l05) ? 'kda' : 'bp';
+      expect(run.unit, expectedUnit, reason: name);
+      expect(run.calibration?.unit ?? expectedUnit, expectedUnit, reason: name);
+      final json = run.toJson();
+      expect(json['unit'], expectedUnit, reason: name);
+      expect(json['size_unit'], expectedUnit, reason: name);
+      expect(jsonEncode(json), isNot(contains('"kDa"')), reason: name);
+      final bands = (json['bands'] as List<Object?>)
+          .cast<Map<String, Object?>>();
+      for (final band in bands) {
+        expect(band.containsKey('size_value'), isFalse, reason: name);
+        expect(band.containsKey('unit'), isFalse, reason: name);
+        expect(band.containsKey('marker_known_size'), isFalse, reason: name);
+        if (expectedUnit == 'bp') {
+          expect(band['size_kda'], isNull, reason: name);
+          expect(band['marker_value_kda'], isNull, reason: name);
+        } else {
+          expect(band['size_bp'], isNull, reason: name);
+          expect(band['marker_value_bp'], isNull, reason: name);
+        }
+      }
+      final sampleBands = bands.where((band) {
+        final laneIndex = band['lane_index'] as int;
+        return run.lanes.any(
+          (lane) => lane.index == laneIndex && lane.role == LaneRole.sample,
+        );
+      });
+      for (final band in sampleBands) {
+        expect(band['marker_value_bp'], isNull, reason: name);
+        expect(band['marker_value_kda'], isNull, reason: name);
+        if (band['size_bp'] != null) {
+          expect(expectedUnit, 'bp', reason: name);
+          expect(band['size_kda'], isNull, reason: name);
+        }
+        if (band['size_kda'] != null) {
+          expect(expectedUnit, 'kda', reason: name);
+          expect(band['size_bp'], isNull, reason: name);
+        }
+      }
+      final rows = ManifestProjector.rowsFor(run);
+      for (final row in rows.where((row) => row[2] == 'lane')) {
+        if (row[20].isNotEmpty) {
+          expect(row[20], expectedUnit, reason: '$name manifest 第21列');
+        }
+      }
+      final csvHeader = ResultWriter.dataCsvHeader;
+      final unitColumn = csvHeader.indexOf('size_unit');
+      final mainSizeUnitColumn = csvHeader.indexOf('main_band_size_unit');
+      expect(unitColumn, greaterThanOrEqualTo(0));
+      expect(mainSizeUnitColumn, greaterThanOrEqualTo(0));
+      final csvRows = ResultWriter.encodeDataCsv(run)
+          .split('\n')
+          .where((line) => line.isNotEmpty)
+          .skip(1)
+          .map((line) => line.split(','));
+      for (final row in csvRows) {
+        expect(row[unitColumn], expectedUnit, reason: '$name DATA CSV unit');
+        if (row[mainSizeUnitColumn].isNotEmpty) {
+          expect(row[mainSizeUnitColumn], expectedUnit, reason: name);
+        }
       }
     }
   });

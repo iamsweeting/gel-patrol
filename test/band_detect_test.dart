@@ -87,8 +87,9 @@ void main() {
     final notSaturated = detectBands(stage.normalized, lane, relaxed);
     expect(notSaturated.any((band) => band.quantStatus == QuantStatus.saturated), isFalse);
     expect(notSaturated.any((band) => band.quantStatus == QuantStatus.valid), isTrue);
-    // Saturation is a quant_status only; size status is independent.
-    expect(normal.every((band) => band.sizeStatus == SizeStatus.notApplicable), isTrue);
+    // Saturation is a quant_status only; band-level marker size status is
+    // marker_assigned (lane/manifest projections remain not_applicable).
+    expect(normal.every((band) => band.sizeStatus == SizeStatus.markerAssigned), isTrue);
   });
 
   test('合并峰：band.merge_gap_px 调到 20 后 L03 marker 的 549/567 邻峰合并并记 MERGED_PEAK', () {

@@ -128,9 +128,10 @@ void main() {
     expect(jsonText, contains(sampleSize.toString()));
     final manifestText = await manifest.readAsString();
     expect(manifestText, contains(run.calibration!.a.toString()));
+    expect(manifestText, contains(run.calibration!.b.toString()));
     expect(
       manifestText,
-      isNot(contains(run.calibration!.a.toStringAsFixed(6))),
+      isNot(contains(run.calibration!.b.toStringAsFixed(6))),
     );
   });
 
@@ -321,7 +322,11 @@ void main() {
     );
     expect(second.revision, 2);
     expect(second.parentRevision, 1);
-    expect(second.analysisId, endsWith('_v0.1_r0002'));
+    expect(second.analysisId, endsWith(':0.1:r0002'));
+    expect(
+      second.analysisId,
+      'RAW_P2026-01_S999_20261227_033000:0.1:r0002',
+    );
     final lines = (await File(
       path,
     ).readAsString()).split('\n').where((line) => line.isNotEmpty).toList();

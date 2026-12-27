@@ -204,7 +204,7 @@ void main() {
       expect(roles.roles.skip(1), everyElement(LaneRole.sample));
       final match = roles.markerMatches[0]!;
       expect(match.ladder.id, 'labxchange_protein_partial');
-      expect(match.ladder.unit, 'kDa');
+      expect(match.ladder.unit, 'kda');
       expect(match.anchorSizes, <double>[50, 37, 25]);
       expect(match.anchorCount, 3);
       expect(match.r2, greaterThan(0.99));
@@ -221,7 +221,7 @@ void main() {
       ]);
       final match = roles.markerMatches[0]!;
       expect(match.ladder.id, 'prestained_protein_9');
-      expect(match.ladder.unit, 'kDa');
+      expect(match.ladder.unit, 'kda');
       expect(match.anchorCount, greaterThanOrEqualTo(7));
       expect(match.r2, greaterThanOrEqualTo(0.98));
       expect(stages[l05]!.detection.bandEvidenceByLane[1].length, 1);

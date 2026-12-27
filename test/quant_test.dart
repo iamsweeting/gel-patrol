@@ -151,7 +151,7 @@ void main() {
       band(
         laneIndex: 1,
         area: 999,
-        sizeStatus: SizeStatus.notApplicable,
+        sizeStatus: SizeStatus.markerAssigned,
         quantStatus: QuantStatus.notApplicable,
       ),
       band(laneIndex: 2, area: 50, quantStatus: QuantStatus.valid),

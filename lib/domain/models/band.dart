@@ -10,6 +10,7 @@ enum SizeStatus {
   outOfRange,
   notCalculable,
   notApplicable,
+  markerAssigned,
 }
 
 extension SizeStatusInfo on SizeStatus {
@@ -20,6 +21,7 @@ extension SizeStatusInfo on SizeStatus {
     SizeStatus.outOfRange => 'out_of_range',
     SizeStatus.notCalculable => 'not_calculable',
     SizeStatus.notApplicable => 'not_applicable',
+    SizeStatus.markerAssigned => 'marker_assigned',
   };
 }
 
@@ -30,8 +32,26 @@ SizeStatus sizeStatusFromWire(String value) => switch (value) {
   'out_of_range' => SizeStatus.outOfRange,
   'not_calculable' => SizeStatus.notCalculable,
   'not_applicable' => SizeStatus.notApplicable,
+  'marker_assigned' => SizeStatus.markerAssigned,
   _ => throw FormatException('Unknown size_status: $value'),
 };
+
+/// Canonical online size unit values are lowercase `bp` / `kda`. The display
+/// layer may still render `kDa`.
+String normalizeSizeUnit(String unit) => switch (unit) {
+  'bp' => 'bp',
+  'kda' || 'kDa' => 'kda',
+  _ => throw ArgumentError.value(unit, 'unit', 'must be bp or kda'),
+};
+
+String sizeUnitForDisplay(String unit) =>
+    normalizeSizeUnit(unit) == 'kda' ? 'kDa' : 'bp';
+
+/// Band-level `size_status` uses `marker_assigned` for marker bands; the
+/// `not_applicable` value remains only for lane-level / manifest projections of
+/// marker lanes. A Band can therefore never carry `not_applicable`.
+SizeStatus _normalizeBandSizeStatus(SizeStatus status) =>
+    status == SizeStatus.notApplicable ? SizeStatus.markerAssigned : status;
 
 /// Quantitation reliability status. Area quality outcomes are kept out of
 /// [SizeStatus]; marker bands use `notApplicable` and only `invalid` has a
@@ -69,19 +89,18 @@ class Band {
     required this.areaAu,
     required this.peakHeight,
     required this.sizeValue,
-    required this.unit,
-    required this.sizeStatus,
+    required String unit,
+    required SizeStatus sizeStatus,
     required this.quantStatus,
     required this.relativePercent,
     this.sizeExtrapolated = false,
     this.markerKnownSize,
     List<String> statusReasons = const <String>[],
-  }) : statusReasons = List<String>.unmodifiable(statusReasons) {
+  }) : unit = normalizeSizeUnit(unit),
+       sizeStatus = _normalizeBandSizeStatus(sizeStatus),
+       statusReasons = List<String>.unmodifiable(statusReasons) {
     if (laneIndex < 1) {
       throw ArgumentError.value(laneIndex, 'laneIndex', 'must be >= 1');
-    }
-    if (unit != 'bp' && unit != 'kDa') {
-      throw ArgumentError.value(unit, 'unit', 'must be bp or kDa');
     }
     final area = areaAu;
     if (area != null && (!area.isFinite || area < 0)) {
@@ -109,7 +128,7 @@ class Band {
   /// Sample size from the calibration curve; null when not calculable.
   final double? sizeValue;
 
-  /// `bp` or `kDa`.
+  /// Canonical online unit: `bp` or `kda` (display layer may render `kDa`).
   final String unit;
   final SizeStatus sizeStatus;
   final QuantStatus quantStatus;
@@ -124,6 +143,15 @@ class Band {
 
   /// Machine-readable reasons for a degraded or warning status.
   final List<String> statusReasons;
+
+  /// v0.4 5.7 sample size split by unit. Exactly one of the two is non-null
+  /// when [sizeValue] has a numeric sample size; both are null for markers.
+  double? get sizeBp => unit == 'bp' ? sizeValue : null;
+  double? get sizeKda => unit == 'kda' ? sizeValue : null;
+
+  /// v0.4 5.7 marker known values split by unit. Never used as a sample size.
+  double? get markerValueBp => unit == 'bp' ? markerKnownSize : null;
+  double? get markerValueKda => unit == 'kda' ? markerKnownSize : null;
 
   Band copyWith({
     int? laneIndex,
@@ -173,35 +201,69 @@ class Band {
     'rf': rf,
     'area_au': areaAu,
     'peak_height': peakHeight,
-    'size_value': sizeValue,
-    'unit': unit,
+    'size_bp': sizeBp,
+    'size_kda': sizeKda,
+    'marker_value_bp': markerValueBp,
+    'marker_value_kda': markerValueKda,
     'size_status': sizeStatus.wireName,
     'quant_status': quantStatus.wireName,
     'relative_percent': relativePercent,
     'size_extrapolated': sizeExtrapolated,
-    if (markerKnownSize != null) 'marker_known_size': markerKnownSize,
     if (statusReasons.isNotEmpty) 'status_reasons': statusReasons,
   };
 
-  factory Band.fromJson(Map<String, Object?> json) => Band(
-    laneIndex: json['lane_index'] as int,
-    yTop: (json['y_top_px'] as num).toDouble(),
-    yBottom: (json['y_bottom_px'] as num).toDouble(),
-    yCenter: (json['y_center_px'] as num).toDouble(),
-    rf: (json['rf'] as num).toDouble(),
-    areaAu: (json['area_au'] as num?)?.toDouble(),
-    peakHeight: (json['peak_height'] as num).toDouble(),
-    sizeValue: (json['size_value'] as num?)?.toDouble(),
-    unit: json['unit'] as String,
-    sizeStatus: sizeStatusFromWire(json['size_status'] as String),
-    quantStatus: quantStatusFromWire(json['quant_status'] as String),
-    relativePercent: (json['relative_percent'] as num?)?.toDouble(),
-    sizeExtrapolated: (json['size_extrapolated'] as bool?) ?? false,
-    markerKnownSize: (json['marker_known_size'] as num?)?.toDouble(),
-    statusReasons:
-        ((json['status_reasons'] as List<Object?>?) ?? const <Object?>[])
-            .cast<String>(),
-  );
+  factory Band.fromJson(Map<String, Object?> json) {
+    final hasSplitFields =
+        json.containsKey('size_bp') ||
+        json.containsKey('size_kda') ||
+        json.containsKey('marker_value_bp') ||
+        json.containsKey('marker_value_kda');
+    double? sizeValue;
+    double? markerKnownSize;
+    String unit;
+    if (hasSplitFields) {
+      final sizeBp = (json['size_bp'] as num?)?.toDouble();
+      final sizeKda = (json['size_kda'] as num?)?.toDouble();
+      final markerBp = (json['marker_value_bp'] as num?)?.toDouble();
+      final markerKda = (json['marker_value_kda'] as num?)?.toDouble();
+      if (sizeBp != null && sizeKda != null) {
+        throw const FormatException('Band has both size_bp and size_kda');
+      }
+      if (markerBp != null && markerKda != null) {
+        throw const FormatException(
+          'Band has both marker_value_bp and marker_value_kda',
+        );
+      }
+      sizeValue = sizeBp ?? sizeKda;
+      markerKnownSize = markerBp ?? markerKda;
+      unit = sizeKda != null || markerKda != null ? 'kda' : 'bp';
+    } else {
+      // Read the pre-P5-2a temporary shape as a migration convenience only;
+      // new writes never emit size_value / unit / marker_known_size.
+      sizeValue = (json['size_value'] as num?)?.toDouble();
+      markerKnownSize = (json['marker_known_size'] as num?)?.toDouble();
+      unit = (json['unit'] as String?) ?? 'bp';
+    }
+    return Band(
+      laneIndex: json['lane_index'] as int,
+      yTop: (json['y_top_px'] as num).toDouble(),
+      yBottom: (json['y_bottom_px'] as num).toDouble(),
+      yCenter: (json['y_center_px'] as num).toDouble(),
+      rf: (json['rf'] as num).toDouble(),
+      areaAu: (json['area_au'] as num?)?.toDouble(),
+      peakHeight: (json['peak_height'] as num).toDouble(),
+      sizeValue: sizeValue,
+      unit: unit,
+      sizeStatus: sizeStatusFromWire(json['size_status'] as String),
+      quantStatus: quantStatusFromWire(json['quant_status'] as String),
+      relativePercent: (json['relative_percent'] as num?)?.toDouble(),
+      sizeExtrapolated: (json['size_extrapolated'] as bool?) ?? false,
+      markerKnownSize: markerKnownSize,
+      statusReasons:
+          ((json['status_reasons'] as List<Object?>?) ?? const <Object?>[])
+              .cast<String>(),
+    );
+  }
 }
 
 const Object _unsetBand = Object();

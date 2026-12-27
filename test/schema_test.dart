@@ -46,18 +46,40 @@ void main() {
     expect(json['main_band_index'], isA<List<Object?>>());
   });
 
-  test('单位出现在列名中（size_value + unit 成对出现，不得只有裸数字）', () async {
+  test('bands 按 v0.4 5.7 分列 size_bp/size_kda 与 marker_value_bp/kda；不再写通用 size_value+unit', () async {
     final run = await makeRun();
     final json = run.toJson();
     final bands = (json['bands'] as List<Object?>).cast<Map<String, Object?>>();
     expect(bands, isNotEmpty);
     for (final band in bands) {
-      expect(band.containsKey('size_value'), isTrue);
-      expect(band.containsKey('unit'), isTrue);
-      expect(band['unit'], anyOf('bp', 'kDa'));
-      if (band['size_value'] != null) {
-        expect(band['unit'], isNotNull);
-        expect(band['size_value'], greaterThan(0));
+      expect(band.containsKey('size_bp'), isTrue);
+      expect(band.containsKey('size_kda'), isTrue);
+      expect(band.containsKey('marker_value_bp'), isTrue);
+      expect(band.containsKey('marker_value_kda'), isTrue);
+      expect(band.containsKey('size_value'), isFalse);
+      expect(band.containsKey('unit'), isFalse);
+      expect(band.containsKey('marker_known_size'), isFalse);
+      expect(
+        (band['size_bp'] != null ? 1 : 0) + (band['size_kda'] != null ? 1 : 0),
+        lessThanOrEqualTo(1),
+      );
+      if (band['size_bp'] != null) {
+        expect(band['size_bp'], greaterThan(0));
+        expect(band['size_kda'], isNull);
+      }
+      if (band['size_kda'] != null) {
+        expect(band['size_kda'], greaterThan(0));
+        expect(band['size_bp'], isNull);
+      }
+      if (band['marker_value_bp'] != null) {
+        expect(band['marker_value_kda'], isNull);
+        expect(band['size_bp'], isNull);
+        expect(band['size_kda'], isNull);
+      }
+      if (band['marker_value_kda'] != null) {
+        expect(band['marker_value_bp'], isNull);
+        expect(band['size_bp'], isNull);
+        expect(band['size_kda'], isNull);
       }
     }
     expect(json['unit'], 'bp');
@@ -98,8 +120,8 @@ void main() {
     expect(restored.mainBandIndexByLane, run.mainBandIndexByLane);
     final encodedBand = (decoded['bands'] as List<Object?>)
         .cast<Map<String, Object?>>()
-        .firstWhere((band) => band['size_value'] != null);
-    final encodedSize = encodedBand['size_value'] as num;
+        .firstWhere((band) => band['size_bp'] != null);
+    final encodedSize = encodedBand['size_bp'] as num;
     expect(encodedSize.toString(), isNot(encodedSize.toStringAsFixed(6)));
   });
 
@@ -109,9 +131,13 @@ void main() {
         jsonDecode(jsonEncode(run.toJson())) as Map<String, Object?>;
     final bands = (decoded['bands'] as List<Object?>)
         .cast<Map<String, Object?>>();
-    final markerBand = bands.firstWhere((band) => band['size_value'] == null);
-    expect(markerBand.containsKey('size_value'), isTrue);
-    expect(markerBand['size_value'], isNull);
+    final markerBand = bands.firstWhere((band) => band['marker_value_bp'] != null);
+    expect(markerBand.containsKey('size_bp'), isTrue);
+    expect(markerBand.containsKey('size_kda'), isTrue);
+    expect(markerBand['size_bp'], isNull);
+    expect(markerBand['size_kda'], isNull);
+    expect(markerBand['marker_value_bp'], greaterThan(0));
+    expect(markerBand['marker_value_kda'], isNull);
     expect(markerBand.containsKey('relative_percent'), isTrue);
     expect(markerBand['relative_percent'], isNull);
     final lanes = (decoded['lanes'] as List<Object?>)

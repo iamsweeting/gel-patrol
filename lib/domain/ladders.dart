@@ -21,7 +21,7 @@ class LadderDefinition {
   final String id;
   final String name;
 
-  /// `bp` or `kDa`.
+  /// Canonical lowercase online unit: `bp` or `kda`.
   final String unit;
 
   /// Known (or null for unlabelled) sizes from top / largest to bottom.
@@ -83,7 +83,7 @@ const List<LadderDefinition> kBuiltinLadders = <LadderDefinition>[
   LadderDefinition(
     id: 'prestained_protein_9',
     name: 'Prestained Protein Ladder (9 bands)',
-    unit: 'kDa',
+    unit: 'kda',
     minAnchors: 7,
     bandsTopToBottom: <double?>[250, 150, 100, 70, 55, 35, 25, 15, 10],
   ),
@@ -92,7 +92,7 @@ const List<LadderDefinition> kBuiltinLadders = <LadderDefinition>[
   LadderDefinition(
     id: 'labxchange_protein_partial',
     name: 'LabXchange SDS-PAGE marker (25/37/50 kDa labelled)',
-    unit: 'kDa',
+    unit: 'kda',
     minAnchors: 3,
     bandsTopToBottom: <double?>[
       null, null, null, null, null, 50, null, null, 37, 25,

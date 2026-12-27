@@ -68,7 +68,7 @@ class SizeStatusResolver {
     required double extrapolationMarginRf,
   }) {
     if (isMarker) {
-      return SizeStatusDecision(SizeStatus.notApplicable, const <String>[]);
+      return SizeStatusDecision(SizeStatus.markerAssigned, const <String>[]);
     }
     if (!rf.isFinite || rf < 0 || rf > 1) {
       return SizeStatusDecision(SizeStatus.notCalculable, const <String>[

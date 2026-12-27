@@ -21,13 +21,24 @@ String formatIso8601WithOffset(DateTime value) {
       '.$ms$offsetText';
 }
 
+/// v0.4 analysis_id: `<RAW file base>:<algorithm version>:r<4+ digits>`.
+/// Artifact file names stay on the legacy `_{V}_r{RRRR}` spelling.
+String canonicalAnalysisId({
+  required String baseName,
+  required String algoVersion,
+  required int revision,
+}) {
+  final rawBase = baseName.startsWith('RAW_') ? baseName : 'RAW_$baseName';
+  return '$rawBase:$algoVersion:r${revision.toString().padLeft(4, '0')}';
+}
+
 /// Complete result of one analysis revision. All fields are pure Dart data.
 class AnalysisRun {
   AnalysisRun({
     this.schemaVersion = '2.0',
     this.paramsCalibrationStatus = ParamCalibrationStatus.uncalibrated,
     this.assayType = 'nucleic_acid_agarose',
-    required this.analysisId,
+    required String analysisId,
     required this.baseName,
     required this.analyzedAt,
     required this.project,
@@ -39,7 +50,7 @@ class AnalysisRun {
     required this.paramsSnapshotSha256,
     required this.rawFile,
     required this.rawSha25612,
-    required this.unit,
+    required String unit,
     required List<Lane> lanes,
     required List<Band> bands,
     required this.calibration,
@@ -48,7 +59,13 @@ class AnalysisRun {
     Map<int, int?> mainBandIndexByLane = const <int, int?>{},
     this.quality,
     Map<String, Object?> v04Extras = const <String, Object?>{},
-  }) : lanes = List<Lane>.unmodifiable(lanes),
+  }) : analysisId = canonicalAnalysisId(
+         baseName: baseName,
+         algoVersion: algoVersion,
+         revision: revision,
+       ),
+       unit = normalizeSizeUnit(unit),
+       lanes = List<Lane>.unmodifiable(lanes),
        bands = List<Band>.unmodifiable(bands),
        statusReasons = List<String>.unmodifiable(statusReasons),
        mainBandIndexByLane = Map<int, int?>.unmodifiable(mainBandIndexByLane),
@@ -272,10 +289,13 @@ LaneStatus _laneStatusFromWire(String value) => switch (value) {
 };
 
 String _deriveBase(String rawFile) {
-  if (rawFile.startsWith('RAW_') && rawFile.endsWith('.png')) {
-    return rawFile.substring(4, rawFile.length - 4);
+  var base = rawFile;
+  if (base.startsWith('RAW_')) {
+    base = base.substring(4);
   }
-  return rawFile;
+  final dot = base.lastIndexOf('.');
+  if (dot > 0) base = base.substring(0, dot);
+  return base;
 }
 
 const Object _unsetRunValue = Object();

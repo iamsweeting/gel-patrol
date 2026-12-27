@@ -33,9 +33,9 @@ Future<AnalysisRun> analyzeRealFixture(
 
 /// Path of the r0001 DATA JSON written by ResultWriter for a fixture run.
 String dataJsonPath(Directory appHome, AnalysisRun run) {
-  final base = run.analysisId.split(':').first;
-  // analysisId is `<raw base>_v0.1_r0001`; strip the version/revision suffix.
-  final rawBase = base.replaceFirst(RegExp(r'_v[0-9]+\.[0-9]+_r[0-9]+$'), '');
+  // Artifact file names intentionally keep the legacy base_vV_rRRRR spelling
+  // even though analysis_id is now `<RAW base>:<V>:r<RRRR>`.
+  final rawBase = run.baseName;
   return '${appHome.path}${Platform.pathSeparator}${run.project}'
       '${Platform.pathSeparator}${run.batch}${Platform.pathSeparator}data'
       '${Platform.pathSeparator}DATA_${rawBase}_v0.1_r0001.json';

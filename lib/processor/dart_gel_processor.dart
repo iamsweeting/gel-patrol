@@ -173,7 +173,9 @@ class DartGelProcessor implements GelProcessor {
         'polarity': session.polarity,
         'quad': session.quad,
         'quality': session.quality,
-        'geomMethod': session.rectified.method,
+        'geomMethod': session.rectified.isFallback
+            ? 'auto'
+            : session.rectified.method,
       },
     );
   }
@@ -274,7 +276,7 @@ class DartGelProcessor implements GelProcessor {
         for (final band in bands)
           band.copyWith(
             quantStatus: QuantStatus.notApplicable,
-            sizeStatus: SizeStatus.notApplicable,
+            sizeStatus: SizeStatus.markerAssigned,
             relativePercent: null,
             sizeValue: null,
           ),
@@ -401,10 +403,10 @@ class DartGelProcessor implements GelProcessor {
       'corrections': const <Object?>[],
       'created_at': analyzedAt,
       'geometry': <String, Object?>{
-        'confidence': rect.confidence,
+        'confidence': rect.isFallback ? 0.0 : rect.confidence,
         'gel_polygon_src_px': polygon,
         'homography_px': normalized.homographyPx,
-        'method': rect.method,
+        'method': rect.isFallback ? 'auto' : rect.method,
         'rectified_height_px': normalized.height,
         'rectified_width_px': normalized.width,
         'rotation_correction_deg': 0.0,
@@ -474,8 +476,8 @@ class DartGelProcessor implements GelProcessor {
         ladderUnit ??= match.unit;
       }
     }
-    final effectiveUnit = ladderUnit ?? params.sizeUnit;
-    final assayType = effectiveUnit == 'kDa'
+    final effectiveUnit = normalizeSizeUnit(ladderUnit ?? params.sizeUnit);
+    final assayType = effectiveUnit == 'kda'
         ? 'protein_sds_page'
         : 'nucleic_acid_agarose';
 
@@ -554,7 +556,7 @@ class DartGelProcessor implements GelProcessor {
           band.copyWith(
             sizeValue: null,
             unit: effectiveUnit,
-            sizeStatus: SizeStatus.notApplicable,
+            sizeStatus: SizeStatus.markerAssigned,
             quantStatus: QuantStatus.notApplicable,
             relativePercent: null,
             statusReasons: <String>[
@@ -626,6 +628,7 @@ class DartGelProcessor implements GelProcessor {
 
     final laneStatuses = <LaneStatus>[];
     final reasons = <String>{};
+    reasons.addAll(calibrationFitReasons(fittedCurve));
     for (final lane in lanes) {
       final laneBands = bands
           .where((band) => band.laneIndex == lane.index)

@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'band.dart' show normalizeSizeUnit;
+
 enum FitStatus { valid, rejected }
 
 extension FitStatusInfo on FitStatus {
@@ -11,6 +13,18 @@ FitStatus fitStatusFromWire(String value) => switch (value) {
   'rejected' => FitStatus.rejected,
   _ => throw FormatException('Unknown fit_status: $value'),
 };
+
+/// Root `status_reasons` code when a fitted slope violates the required
+/// negative-slope rule (v0.4 5.8 + requirement specification error table).
+const String kReasonCurveNonMonotonic = 'CURVE_NON_MONOTONIC';
+
+/// Reason codes a processor must add to the run's `status_reasons` for a
+/// non-negative calibrated slope, even though the curve is already marked
+/// `rejected`.
+List<String> calibrationFitReasons(CalibrationCurve? curve) =>
+    curve != null && !(curve.b < 0)
+        ? const <String>[kReasonCurveNonMonotonic]
+        : const <String>[];
 
 /// A marker anchor: a known size at a measured Rf.
 class CalibrationPoint {
@@ -29,29 +43,45 @@ class CalibrationPoint {
   final int? bandIndex;
 }
 
-/// `log10(size) = a * Rf + b`.
+/// Ordinary least-squares calibration `log10(size) = a + b * Rf`.
+///
+/// v0.4 semantics: [a] is the intercept (log10 size at Rf=0), [b] is the
+/// slope and must be negative for a valid curve. A caller that supplies
+/// `fitStatus = valid` with `b >= 0` is normalized to [FitStatus.rejected].
 class CalibrationCurve {
-  const CalibrationCurve({
+  CalibrationCurve({
     required this.a,
     required this.b,
     required this.r2,
     required this.nPoints,
-    required this.unit,
+    required String unit,
     required this.rfMin,
     required this.rfMax,
-    this.fitStatus = FitStatus.valid,
-  });
+    FitStatus fitStatus = FitStatus.valid,
+  }) : unit = normalizeSizeUnit(unit),
+       fitStatus = (fitStatus == FitStatus.valid && !(b < 0))
+           ? FitStatus.rejected
+           : fitStatus {
+    if (!a.isFinite || !b.isFinite || !r2.isFinite) {
+      throw ArgumentError('Calibration curve values must be finite');
+    }
+  }
 
+  /// Intercept a in `log10(size) = a + b * Rf`.
   final double a;
+
+  /// Negative slope b in `log10(size) = a + b * Rf` for a valid curve.
   final double b;
   final double r2;
   final int nPoints;
+
+  /// Canonical lowercase online unit: `bp` or `kda`.
   final String unit;
   final double rfMin;
   final double rfMax;
   final FitStatus fitStatus;
 
-  double sizeAt(double rf) => math.pow(10, a * rf + b).toDouble();
+  double sizeAt(double rf) => math.pow(10, a + b * rf).toDouble();
 
   bool isExtrapolated(double rf) => rf < rfMin || rf > rfMax;
 
@@ -67,7 +97,9 @@ class CalibrationCurve {
   );
 
   /// Ordinary least-squares fit. Returns null below two usable markers, for
-  /// non-finite/non-positive sizes, or when Rf has no variance.
+  /// non-finite/non-positive sizes, or when Rf has no variance. A non-negative
+  /// slope still returns a curve whose `fitStatus` is `rejected` so callers can
+  /// report `CURVE_NON_MONOTONIC` in `status_reasons`.
   static CalibrationCurve? fit(
     List<CalibrationPoint> points, {
     required String unit,
@@ -96,12 +128,12 @@ class CalibrationCurve {
       sxy += dx * dy;
     }
     if (sxx <= 1e-18) return null;
-    final a = sxy / sxx;
-    final b = meanY - a * meanX;
+    final slope = sxy / sxx;
+    final intercept = meanY - slope * meanX;
     var ssRes = 0.0;
     var ssTot = 0.0;
     for (var i = 0; i < n; i++) {
-      final predicted = a * xs[i] + b;
+      final predicted = intercept + slope * xs[i];
       ssRes += math.pow(ys[i] - predicted, 2).toDouble();
       ssTot += math.pow(ys[i] - meanY, 2).toDouble();
     }
@@ -113,13 +145,14 @@ class CalibrationCurve {
       if (x > rfMax) rfMax = x;
     }
     return CalibrationCurve(
-      a: a,
-      b: b,
+      a: intercept,
+      b: slope,
       r2: r2.clamp(0.0, 1.0).toDouble(),
       nPoints: n,
       unit: unit,
       rfMin: rfMin,
       rfMax: rfMax,
+      fitStatus: slope < 0 ? FitStatus.valid : FitStatus.rejected,
     );
   }
 

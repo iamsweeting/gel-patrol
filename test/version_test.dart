@@ -12,9 +12,9 @@ import 'test_helpers.dart';
 
 void main() {
   final originalSource = File('config/algorithm.yaml').readAsStringSync();
-  const curve = CalibrationCurve(
-    a: -2.0,
-    b: 3.6,
+  final curve = CalibrationCurve(
+    a: 3.6,
+    b: -2.0,
     r2: 0.99,
     nPoints: 5,
     unit: 'bp',
@@ -340,6 +340,7 @@ void main() {
       'out_of_range',
       'not_calculable',
       'not_applicable',
+      'marker_assigned',
     });
     expect(QuantStatus.values.map((value) => value.wireName).toSet(), <String>{
       'valid',
