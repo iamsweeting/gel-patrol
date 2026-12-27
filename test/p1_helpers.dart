@@ -4,6 +4,7 @@ import 'package:gel_patrol/domain/params.dart';
 import 'package:gel_patrol/domain/quant.dart';
 import 'package:gel_patrol/processor/geometry.dart';
 import 'package:gel_patrol/processor/image_io.dart';
+import 'package:gel_patrol/processor/lanes.dart';
 import 'package:gel_patrol/processor/polarity.dart';
 
 const String l01 = 'RAW_GT-LAB_L01_20261227_110000.jpg';
@@ -58,4 +59,45 @@ Future<P1Stage> runP1(String fileName, {AnalysisParams? params}) async {
   final rectified = rectify(gray, quad, p);
   final polarity = decidePolarity(rectified, p);
   return P1Stage(gray, quad, rectified, polarity, p);
+}
+
+class P2Stage extends P1Stage {
+  P2Stage(
+    super.gray,
+    super.quad,
+    super.rectified,
+    super.polarity,
+    super.params, {
+    required this.effectivePolarity,
+    required this.normalized,
+    required this.detection,
+    required this.roles,
+  });
+
+  final PolarityDecision effectivePolarity;
+  final RectifiedImage normalized;
+  final LaneDetection detection;
+  final LaneRoleDecision roles;
+}
+
+/// Full P1 + P2 pipeline. The fallback frame (L04) gets the ROI-aware polarity
+/// repair allowed by the task book; all other images keep the P1 decision.
+Future<P2Stage> runP2(String fileName, {AnalysisParams? params}) async {
+  final p = params ?? fixtureParams();
+  final base = await runP1(fileName, params: p);
+  final effective = decidePolarityWithRoiFallback(base.rectified, p);
+  final normalized = applyPolarityGray(base.rectified, effective);
+  final detection = detectLanes(normalized, p);
+  final roles = assignRoles(detection, p);
+  return P2Stage(
+    base.gray,
+    base.quad,
+    base.rectified,
+    base.polarity,
+    p,
+    effectivePolarity: effective,
+    normalized: normalized,
+    detection: detection,
+    roles: roles,
+  );
 }

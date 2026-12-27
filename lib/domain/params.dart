@@ -125,6 +125,15 @@ class AnalysisParams {
     'polarity.mass_sigma_k',
     'polarity.ambiguous_ratio_min',
     'polarity.ambiguous_ratio_max',
+    'lane.min_peak_ratio',
+    'lane.edge_min_prominence_ratio',
+    'band.profile_quantile',
+    'band.profile_smooth_px',
+    'band.noise_window_px',
+    'band.min_prominence_gray8',
+    'marker.min_band_count',
+    'marker.min_ladder_coverage',
+    'calibration.marker_fit_r2_min',
   ];
 
   final String algoVersion;

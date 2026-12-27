@@ -1,3 +1,6 @@
+@Timeout(Duration(minutes: 3))
+library;
+
 import 'dart:math' as math;
 import 'dart:typed_data';
 

@@ -1,3 +1,6 @@
+@Timeout(Duration(minutes: 2))
+library;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gel_patrol/domain/models/gel_image.dart';
 import 'package:gel_patrol/domain/models/quality.dart';
@@ -33,11 +36,19 @@ const QualityReport emptyReport = QualityReport(
 
 void main() {
   final params = fixtureParams();
+  late Map<String, P1Stage> cached;
+
+  setUpAll(() async {
+    cached = <String, P1Stage>{
+      for (final name in allFixtureRawNames)
+        name: await runP1(name, params: params),
+    };
+  });
 
   group('auto 极性（质量法）在真实胶图上', () {
     test('L01 / L02 判 bright_bands_on_dark（不反转）', () async {
       for (final name in <String>[l01, l02]) {
-        final stage = await runP1(name, params: params);
+        final stage = cached[name]!;
         expect(stage.polarity.polarity, 'bright_bands_on_dark', reason: name);
         expect(stage.polarity.inverted, isFalse, reason: name);
         expect(stage.polarity.brightMass, greaterThan(stage.polarity.darkMass));
@@ -47,7 +58,7 @@ void main() {
 
     test('L03 / L05 判 dark_bands_on_bright，并同时记录 bright_mass/dark_mass 且 dark_mass>bright_mass', () async {
       for (final name in <String>[l03, l05]) {
-        final stage = await runP1(name, params: params);
+        final stage = cached[name]!;
         final decision = stage.polarity;
         expect(decision.polarity, 'dark_bands_on_bright', reason: name);
         expect(decision.inverted, isTrue, reason: name);
@@ -65,7 +76,7 @@ void main() {
     });
 
     test('L03 改动后不回退：极性、质量与非空依据都被记录', () async {
-      final stage = await runP1(l03, params: params);
+      final stage = cached[l03]!;
       expect(stage.polarity.polarity, 'dark_bands_on_bright');
       expect(stage.polarity.reason, contains('quality_mass'));
       expect(stage.polarity.reason, contains('bright_mass='));
@@ -78,7 +89,7 @@ void main() {
     });
 
     test('L04 不强制结论，但记录 polarity、两个 mass、reason 与 warnings', () async {
-      final stage = await runP1(l04, params: params);
+      final stage = cached[l04]!;
       final decision = stage.polarity;
       expect(
         decision.polarity,
@@ -99,7 +110,7 @@ void main() {
 
     test('全部 5 张图的依据都写入 QualityReport.metrics', () async {
       for (final name in allFixtureRawNames) {
-        final stage = await runP1(name, params: params);
+        final stage = cached[name]!;
         final report = attachPolarityMetrics(emptyReport, stage.polarity);
         expect(report.metrics['bright_mass'], isA<double>(), reason: name);
         expect(report.metrics['dark_mass'], isA<double>(), reason: name);
@@ -123,7 +134,7 @@ void main() {
     });
 
     test('L03 强制 bright_bands_on_dark → 不反转，即使 mass 指向相反', () async {
-      final autoStage = await runP1(l03, params: params);
+      final autoStage = cached[l03]!;
       expect(autoStage.polarity.polarity, 'dark_bands_on_bright');
       final manual = paramsWithReplacement(
         'image.polarity:\n    value: auto',

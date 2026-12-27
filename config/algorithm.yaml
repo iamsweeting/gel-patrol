@@ -46,7 +46,7 @@ params:
     status: uncalibrated
     calibration_gel_ids: []
   lane.min_width_ratio:
-    value: 0.03
+    value: 0.015
     status: uncalibrated
     calibration_gel_ids: []
   lane.profile_smooth_px:
@@ -54,11 +54,19 @@ params:
     status: uncalibrated
     calibration_gel_ids: []
   lane.separation_ratio:
-    value: 0.35
+    value: 0.4
     status: uncalibrated
     calibration_gel_ids: []
   lane.boundary_expand_ratio:
     value: 0.10
+    status: uncalibrated
+    calibration_gel_ids: []
+  lane.min_peak_ratio:
+    value: 0.05
+    status: uncalibrated
+    calibration_gel_ids: []
+  lane.edge_min_prominence_ratio:
+    value: 0.25
     status: uncalibrated
     calibration_gel_ids: []
   band.threshold_sigma:
@@ -85,6 +93,22 @@ params:
     value: 1.5
     status: uncalibrated
     calibration_gel_ids: []
+  band.profile_quantile:
+    value: 0.9
+    status: uncalibrated
+    calibration_gel_ids: []
+  band.profile_smooth_px:
+    value: 5
+    status: uncalibrated
+    calibration_gel_ids: []
+  band.noise_window_px:
+    value: 25
+    status: uncalibrated
+    calibration_gel_ids: []
+  band.min_prominence_gray8:
+    value: 10
+    status: uncalibrated
+    calibration_gel_ids: []
   rf.min_span_px:
     value: 20
     status: uncalibrated
@@ -107,6 +131,18 @@ params:
     calibration_gel_ids: []
   quality.saturation_fraction_max:
     value: 0.02
+    status: uncalibrated
+    calibration_gel_ids: []
+  marker.min_band_count:
+    value: 3
+    status: uncalibrated
+    calibration_gel_ids: []
+  marker.min_ladder_coverage:
+    value: 0.6
+    status: uncalibrated
+    calibration_gel_ids: []
+  calibration.marker_fit_r2_min:
+    value: 0.98
     status: uncalibrated
     calibration_gel_ids: []
   geometry.page_deviation_gray8:
