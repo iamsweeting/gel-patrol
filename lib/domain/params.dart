@@ -12,6 +12,22 @@ extension ParamStatusInfo on ParamStatus {
   String get wireName => name;
 }
 
+/// Run-level calibration coverage. This is provenance / UI information only
+/// and must never be consulted when deciding any result status.
+enum ParamCalibrationStatus { uncalibrated, partial, calibrated }
+
+extension ParamCalibrationStatusInfo on ParamCalibrationStatus {
+  String get wireName => name;
+}
+
+ParamCalibrationStatus paramCalibrationStatusFromWire(String value) =>
+    switch (value) {
+      'uncalibrated' => ParamCalibrationStatus.uncalibrated,
+      'partial' => ParamCalibrationStatus.partial,
+      'calibrated' => ParamCalibrationStatus.calibrated,
+      _ => throw FormatException('Unknown params_calibration_status: $value'),
+    };
+
 ParamStatus parseParamStatus(String value) => switch (value) {
   'uncalibrated' => ParamStatus.uncalibrated,
   'calibrated' => ParamStatus.calibrated,
@@ -168,6 +184,20 @@ class AnalysisParams {
   bool get allCalibrated =>
       params.values.every((value) => value.status == ParamStatus.calibrated);
 
+  /// All uncalibrated -> uncalibrated, all calibrated -> calibrated, any
+  /// mixture -> partial. Derived only from the parameter snapshot.
+  ParamCalibrationStatus get calibrationStatus {
+    if (params.isEmpty) return ParamCalibrationStatus.uncalibrated;
+    final calibratedCount = params.values
+        .where((value) => value.status == ParamStatus.calibrated)
+        .length;
+    if (calibratedCount == 0) return ParamCalibrationStatus.uncalibrated;
+    if (calibratedCount == params.length) {
+      return ParamCalibrationStatus.calibrated;
+    }
+    return ParamCalibrationStatus.partial;
+  }
+
   List<String> get uncalibratedKeys => <String>[
     for (final entry in params.entries)
       if (entry.value.status == ParamStatus.uncalibrated) entry.key,
@@ -192,6 +222,15 @@ class AnalysisParams {
   double get r2Threshold => number('r2_threshold');
 
   int get backgroundWindowPx => number('background_window_px').round();
+
+  /// Optional extrapolation margin from config. If the key is absent, any Rf
+  /// in [0, 1] outside the anchor interval is reported as extrapolated; there
+  /// is no hidden numeric default in Dart code.
+  double get extrapolationMarginRf {
+    final value = params['extrapolation_margin_rf']?.value;
+    if (value is num && value >= 0) return value.toDouble();
+    return double.infinity;
+  }
 
   /// Sorted plain representation used for canonical text / comparisons.
   Map<String, Object?> toCanonicalMap() {

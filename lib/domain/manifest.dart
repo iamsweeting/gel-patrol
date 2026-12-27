@@ -6,36 +6,34 @@ import 'models/analysis_run.dart';
 import 'models/band.dart';
 import 'models/lane.dart';
 import 'quant.dart';
-import 'size_status_resolver.dart';
 
-/// Fixed manifest column order from the stage-2 task book (26 columns).
+/// Fixed manifest column order from data-spec v0.4 §4.2 (25 columns).
 const List<String> kManifestColumns = <String>[
-  'record_kind',
   'analysis_id',
-  'analyzed_at',
-  'project',
-  'batch',
-  'sample_id',
-  'lane_index',
-  'lane_role',
-  'algo_version',
   'revision',
+  'record_kind',
+  'analysis_time',
+  'project',
+  'batch_id',
+  'algorithm_version',
   'params_snapshot_sha256',
-  'raw_file',
   'raw_sha256_12',
+  'lane_count',
+  'curve_a_log10_size',
+  'curve_b_log10_size_per_rf',
+  'curve_r2',
+  'overall_status',
+  'lane_index',
+  'sample_id',
+  'role',
   'rf_start',
   'rf_end',
-  'size_value',
-  'unit',
-  'size_status',
-  'peak_area_au',
+  'main_band_size_value',
+  'main_band_size_unit',
+  'area_au',
   'relative_percent',
-  'curve_a',
-  'curve_b',
-  'curve_r2',
-  'operator',
-  'band_count',
-  'notes',
+  'size_status',
+  'quant_status',
 ];
 
 String get manifestHeaderLine => kManifestColumns.join(',');
@@ -56,14 +54,13 @@ class ManifestConflictException implements Exception {
   String toString() => 'ManifestConflictException: $message';
 }
 
-String _fixed(double value) => value.toStringAsFixed(6);
+/// Shortest round-trip numeric representation. No fixed decimal truncation.
+String _num(num? value) => value == null ? '' : value.toString();
 
-String? _fixedOrNull(double? value) => value == null ? null : _fixed(value);
-
-String _emptyIfNull(String? value) => value ?? '';
-
-/// Projects an immutable [AnalysisRun] to manifest rows. This pure projection
-/// is shared by the appender, the writer and tests.
+/// Projects an immutable [AnalysisRun] to the two manifest row kinds.
+///
+/// Run rows fill columns 1–14 and leave 15–25 blank. Lane rows fill columns
+/// 1–3 and 15–25 and leave 4–14 blank. No notes / operator / per-band rows.
 class ManifestProjector {
   ManifestProjector._();
 
@@ -77,38 +74,29 @@ class ManifestProjector {
     return rows;
   }
 
-  static List<String> runRow(AnalysisRun run) => <String>[
-    'run',
-    run.analysisId,
-    run.analyzedAt,
-    run.project,
-    run.batch,
-    '', // sample_id
-    '', // lane_index
-    '', // lane_role
-    run.algoVersion,
-    run.revision.toString(),
-    run.paramsSnapshotSha256,
-    run.rawFile,
-    run.rawSha25612,
-    '', // rf_start
-    '', // rf_end
-    '', // size_value
-    '', // unit
-    '', // size_status
-    '', // peak_area_au
-    '', // relative_percent
-    _emptyIfNull(_fixedOrNull(run.calibration?.a)),
-    _emptyIfNull(_fixedOrNull(run.calibration?.b)),
-    _emptyIfNull(_fixedOrNull(run.calibration?.r2)),
-    run.operator,
-    run.bandCount.toString(),
-    'lane_count=${run.laneCount};unit=${run.unit}',
-  ];
+  static List<String> runRow(AnalysisRun run) {
+    final curve = run.calibration;
+    return <String>[
+      run.analysisId,
+      run.revision.toString(),
+      'run',
+      run.analyzedAt,
+      run.project,
+      run.batch,
+      run.algoVersion,
+      run.paramsSnapshotSha256,
+      run.rawSha25612,
+      run.laneCount.toString(),
+      _num(curve?.a),
+      _num(curve?.b),
+      _num(curve?.r2),
+      run.overallStatus.wireName,
+      ...List<String>.filled(11, ''),
+    ];
+  }
 
   static List<String> laneRow(AnalysisRun run, Lane lane) {
     final laneBands = run.bandsForLane(lane.index);
-    final ordered = _orderedBands(laneBands);
     final isSample = lane.role == LaneRole.sample;
     final mainIndex = isSample
         ? mainBandIndex(laneBands, sampleId: lane.sampleId)
@@ -116,65 +104,35 @@ class ManifestProjector {
     final mainBand = mainIndex == null ? null : laneBands[mainIndex];
     final totalArea = laneBands.fold<double>(
       0,
-      (sum, band) => sum + band.areaAu,
+      (sum, band) => sum + (band.areaAu ?? 0),
     );
-    final rfStart = ordered.isEmpty ? null : ordered.first.rf;
-    final rfEnd = ordered.isEmpty ? null : ordered.last.rf;
-    final reasons = SizeStatusResolver.laneReasons(lane, laneBands);
-    final notes = <String>[
-      'id_src=${sampleIdSourceWire(lane.sampleIdSource)}',
-      if (lane.role == LaneRole.sample &&
-          lane.sampleIdStatus == SampleIdStatus.unassigned)
-        'id_status=unassigned',
-      if (lane.frontSource.isProvisional) 'front=${lane.frontSource.wireName}',
-      if (isSample)
-        'lane_status=${SizeStatusResolver.resolveLaneStatus(lane: lane, laneBands: laneBands).wireName}',
-      if (isSample)
-        'size_status=${mainBand?.sizeStatus.wireName ?? SizeStatus.na.wireName}',
-      if (reasons.isNotEmpty) 'reasons=${reasons.join('+')}',
-    ].join(';');
-
+    double? rfStart;
+    double? rfEnd;
+    for (final band in laneBands) {
+      if (!band.rf.isFinite) continue;
+      rfStart = rfStart == null || band.rf < rfStart ? band.rf : rfStart;
+      rfEnd = rfEnd == null || band.rf > rfEnd ? band.rf : rfEnd;
+    }
+    final mainSize = mainBand?.sizeValue;
+    final sizeStatus = mainBand?.sizeStatus ?? SizeStatus.notApplicable;
+    final quantStatus = mainBand?.quantStatus ?? QuantStatus.notApplicable;
     return <String>[
-      'lane',
       run.analysisId,
-      '', // analyzed_at is written on the run row only
-      run.project,
-      run.batch,
-      _emptyIfNull(lane.sampleId),
-      lane.index.toString(),
-      lane.role.name,
-      run.algoVersion,
       run.revision.toString(),
-      '', // params_snapshot_sha256
-      '', // raw_file
-      '', // raw_sha256_12
-      _emptyIfNull(_fixedOrNull(rfStart)),
-      _emptyIfNull(_fixedOrNull(rfEnd)),
-      _emptyIfNull(_fixedOrNull(mainBand?.sizeValue)),
-      isSample ? run.unit : '',
-      isSample
-          ? (mainBand?.sizeStatus.wireName ?? SizeStatus.na.wireName)
-          : SizeStatus.na.wireName,
-      _fixed(totalArea),
-      isSample ? _emptyIfNull(_fixedOrNull(mainBand?.relativePercent)) : '',
-      '', // curve_a
-      '', // curve_b
-      '', // curve_r2
-      run.operator,
-      laneBands.length.toString(),
-      notes,
+      'lane',
+      ...List<String>.filled(11, ''),
+      lane.index.toString(),
+      lane.sampleId ?? '',
+      lane.role.name,
+      _num(rfStart),
+      _num(rfEnd),
+      _num(mainSize),
+      mainSize == null ? '' : run.unit,
+      _num(totalArea),
+      _num(mainBand?.relativePercent),
+      sizeStatus.wireName,
+      quantStatus.wireName,
     ];
-  }
-
-  static List<Band> _orderedBands(List<Band> bands) {
-    final indexed = <(int, Band)>[
-      for (var i = 0; i < bands.length; i++) (i, bands[i]),
-    ];
-    indexed.sort((a, b) {
-      final y = a.$2.yCenter.compareTo(b.$2.yCenter);
-      return y != 0 ? y : a.$1.compareTo(b.$1);
-    });
-    return <Band>[for (final pair in indexed) pair.$2];
   }
 }
 
@@ -198,7 +156,7 @@ class ManifestAppender {
     final firstLine = content.split('\n').first;
     if (firstLine != manifestHeaderLine) {
       throw ManifestHeaderMismatchException(
-        'Existing manifest header differs from the fixed 26-column header',
+        'Existing manifest header differs from the fixed 25-column header',
       );
     }
     if (content.isNotEmpty && !content.endsWith('\n')) {
@@ -223,8 +181,6 @@ class ManifestAppender {
     }
     final encoded = _encoder.convert(rows);
     final lines = encoded.split('\n');
-    // ListToCsvConverter already emits LF; normalize any library-specific
-    // trailing line separator without rewriting a single existing byte.
     final payload = encoded.endsWith('\n') ? encoded : '$encoded\n';
     await file.writeAsString(payload, mode: FileMode.append, flush: true);
     return lines.where((line) => line.isNotEmpty).toList(growable: false);

@@ -10,6 +10,7 @@ import '../domain/models/band.dart';
 import '../domain/models/gel_image.dart';
 import '../domain/models/lane.dart';
 import '../domain/naming.dart';
+import '../domain/quant.dart';
 import '../domain/version.dart';
 import 'annotator.dart';
 
@@ -40,31 +41,33 @@ class ResultWriter {
   final String appHome;
   final Annotator annotator;
 
+  /// Fixed lane-level DATA CSV columns from data-spec v0.4 §6.1.
   static const List<String> dataCsvHeader = <String>[
     'analysis_id',
-    'analyzed_at',
-    'project',
-    'batch',
-    'operator',
-    'algo_version',
     'revision',
-    'raw_file',
-    'raw_sha256_12',
+    'created_at',
+    'operator',
+    'algorithm_version',
+    'assay_type',
+    'size_unit',
+    'overall_status',
+    'lane_id',
     'lane_index',
-    'lane_role',
+    'role',
     'sample_id',
-    'band_index',
-    'y_top_px',
-    'y_bottom_px',
-    'y_center_px',
-    'rf',
+    'sample_id_source',
+    'sample_id_status',
+    'rf_status',
+    'rf_start',
+    'rf_end',
+    'band_count',
     'area_au',
-    'peak_height',
-    'size_value',
-    'unit',
+    'main_band_id',
+    'main_band_size_value',
+    'main_band_size_unit',
+    'main_band_relative_percent',
     'size_status',
-    'relative_percent',
-    'status_reasons',
+    'quant_status',
   ];
 
   static const ListToCsvConverter _csv = ListToCsvConverter(eol: '\n');
@@ -202,29 +205,11 @@ class ResultWriter {
   }
 
   /// Keys sorted recursively; 2-space indentation, UTF-8, LF, trailing LF.
+  /// Numbers are emitted with Dart's shortest round-trip representation; no
+  /// fixed decimal rounding/truncation is applied.
   static String _encodeJson(Map<String, Object?> json) {
-    final sorted = _sortedJson(_roundDoubles(json));
+    final sorted = _sortedJson(json);
     return '${const JsonEncoder.withIndent('  ').convert(sorted)}\n';
-  }
-
-  static Object? _roundDoubles(Object? value) {
-    if (value is double) {
-      if (!value.isFinite) {
-        throw ArgumentError('Non-finite number cannot be written to DATA JSON');
-      }
-      final rounded = double.parse(value.toStringAsFixed(6));
-      return rounded;
-    }
-    if (value is Map) {
-      return <String, Object?>{
-        for (final entry in value.entries)
-          entry.key as String: _roundDoubles(entry.value),
-      };
-    }
-    if (value is List) {
-      return <Object?>[for (final item in value) _roundDoubles(item)];
-    }
-    return value;
   }
 
   static Object? _sortedJson(Object? value) {
@@ -237,50 +222,68 @@ class ResultWriter {
     if (value is List) {
       return <Object?>[for (final item in value) _sortedJson(item)];
     }
+    if (value is double && !value.isFinite) {
+      throw ArgumentError('Non-finite number cannot be written to DATA JSON');
+    }
     return value;
   }
 
-  static String _f(double? value) =>
-      value == null ? '' : value.toStringAsFixed(6);
+  /// Shortest round-trip number string; null becomes an empty CSV field.
+  static String _n(num? value) => value == null ? '' : value.toString();
 
-  /// DATA CSV: exactly one row per band, six decimal places for every numeric
-  /// band value, ISO-8601 offset timestamp from the run.
+  /// DATA CSV (v0.4 §6.1): exactly one row per lane, never per band.
   static String encodeDataCsv(AnalysisRun run) {
     final rows = <List<String>>[dataCsvHeader];
-    final lanes = <int, Lane>{for (final lane in run.lanes) lane.index: lane};
-    final perLaneBandCounters = <int, int>{};
-    for (final band in run.bands) {
-      final lane = lanes[band.laneIndex];
-      if (lane == null) {
-        throw StateError('Band references missing lane ${band.laneIndex}');
+    final lanes = List<Lane>.from(run.lanes)
+      ..sort((a, b) => a.index.compareTo(b.index));
+    for (final lane in lanes) {
+      final laneBands = run.bandsForLane(lane.index);
+      final isSample = lane.role == LaneRole.sample;
+      final mainIndex = isSample
+          ? mainBandIndex(laneBands, sampleId: lane.sampleId)
+          : null;
+      final mainBand = mainIndex == null ? null : laneBands[mainIndex];
+      final totalArea = laneBands.fold<double>(
+        0,
+        (sum, band) => sum + (band.areaAu ?? 0),
+      );
+      double? rfStart;
+      double? rfEnd;
+      for (final band in laneBands) {
+        if (!band.rf.isFinite) continue;
+        rfStart = rfStart == null || band.rf < rfStart ? band.rf : rfStart;
+        rfEnd = rfEnd == null || band.rf > rfEnd ? band.rf : rfEnd;
       }
-      final bandIndex = (perLaneBandCounters[band.laneIndex] ?? 0) + 1;
-      perLaneBandCounters[band.laneIndex] = bandIndex;
+      final mainSize = mainBand?.sizeValue;
+      final mainBandId = mainBand == null
+          ? ''
+          : '${lane.laneId}_B${(mainIndex! + 1).toString().padLeft(2, '0')}';
       rows.add(<String>[
         run.analysisId,
+        run.revision.toString(),
         run.analyzedAt,
-        run.project,
-        run.batch,
         run.operator,
         run.algoVersion,
-        run.revision.toString(),
-        run.rawFile,
-        run.rawSha25612,
-        band.laneIndex.toString(),
+        run.assayType,
+        run.unit,
+        run.overallStatus.wireName,
+        lane.laneId,
+        lane.index.toString(),
         lane.role.name,
         lane.sampleId ?? '',
-        bandIndex.toString(),
-        _f(band.yTop),
-        _f(band.yBottom),
-        _f(band.yCenter),
-        _f(band.rf),
-        _f(band.areaAu),
-        _f(band.peakHeight),
-        _f(band.sizeValue),
-        band.unit,
-        band.sizeStatus.wireName,
-        _f(band.relativePercent),
-        band.statusReasons.join('+'),
+        sampleIdSourceWire(lane.sampleIdSource),
+        sampleIdStatusWire(lane.sampleIdStatus),
+        lane.rfStatusWire,
+        _n(rfStart),
+        _n(rfEnd),
+        laneBands.length.toString(),
+        _n(totalArea),
+        mainBandId,
+        _n(mainSize),
+        mainSize == null ? '' : run.unit,
+        _n(mainBand?.relativePercent),
+        (mainBand?.sizeStatus ?? SizeStatus.notApplicable).wireName,
+        (mainBand?.quantStatus ?? QuantStatus.notApplicable).wireName,
       ]);
     }
     final encoded = _csv.convert(rows);

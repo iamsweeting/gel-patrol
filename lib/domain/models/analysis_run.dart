@@ -3,6 +3,7 @@ import 'calibration.dart';
 import 'lane.dart';
 import 'quality.dart';
 import '../size_status_resolver.dart';
+import '../params.dart';
 
 /// Formats a local or UTC [DateTime] as ISO-8601 with an explicit offset.
 String formatIso8601WithOffset(DateTime value) {
@@ -24,6 +25,8 @@ String formatIso8601WithOffset(DateTime value) {
 class AnalysisRun {
   AnalysisRun({
     this.schemaVersion = '2.0',
+    this.paramsCalibrationStatus = ParamCalibrationStatus.uncalibrated,
+    this.assayType = 'nucleic_acid_agarose',
     required this.analysisId,
     required this.baseName,
     required this.analyzedAt,
@@ -66,6 +69,8 @@ class AnalysisRun {
   }
 
   final String schemaVersion;
+  final ParamCalibrationStatus paramsCalibrationStatus;
+  final String assayType;
   final String analysisId;
 
   /// RAW basename without `RAW_` prefix / extension: project_sample_timestamp.
@@ -108,6 +113,8 @@ class AnalysisRun {
 
   AnalysisRun copyWith({
     String? schemaVersion,
+    ParamCalibrationStatus? paramsCalibrationStatus,
+    String? assayType,
     String? analysisId,
     String? baseName,
     String? analyzedAt,
@@ -130,6 +137,9 @@ class AnalysisRun {
     Object? quality = _unsetRunValue,
   }) => AnalysisRun(
     schemaVersion: schemaVersion ?? this.schemaVersion,
+    paramsCalibrationStatus:
+        paramsCalibrationStatus ?? this.paramsCalibrationStatus,
+    assayType: assayType ?? this.assayType,
     analysisId: analysisId ?? this.analysisId,
     baseName: baseName ?? this.baseName,
     analyzedAt: analyzedAt ?? this.analyzedAt,
@@ -162,6 +172,7 @@ class AnalysisRun {
     'analysis_id': analysisId,
     'algo_version': algoVersion,
     'analyzed_at': analyzedAt,
+    'assay_type': assayType,
     'bands': bands.map((band) => band.toJson()).toList(growable: false),
     'batch': batch,
     'calibration': calibration?.toJson(),
@@ -175,6 +186,7 @@ class AnalysisRun {
     ],
     'operator': operator,
     'overall_status': overallStatus.wireName,
+    'params_calibration_status': paramsCalibrationStatus.wireName,
     'parent_revision': parentRevision,
     'params_snapshot_sha256': paramsSnapshotSha256,
     'project': project,
@@ -196,6 +208,10 @@ class AnalysisRun {
         (json['main_band_index'] as List<Object?>?) ?? const <Object?>[];
     return AnalysisRun(
       schemaVersion: (json['schema_version'] as String?) ?? '2.0',
+      paramsCalibrationStatus: paramCalibrationStatusFromWire(
+        (json['params_calibration_status'] as String?) ?? 'uncalibrated',
+      ),
+      assayType: (json['assay_type'] as String?) ?? 'nucleic_acid_agarose',
       analysisId: json['analysis_id'] as String,
       baseName: _deriveBase(json['raw_file'] as String),
       analyzedAt: json['analyzed_at'] as String,

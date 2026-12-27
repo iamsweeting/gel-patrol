@@ -143,49 +143,205 @@ void main() {
     );
   });
 
-  test('存在 uncalibrated 参数时 SizeStatusResolver 不输出 ok', () {
-    final decision = SizeStatusResolver.resolveBandDetailed(
-      rf: 0.5,
-      sizeValue: 100,
-      curve: curve,
-      params: realParams(),
-      frontSource: FrontSource.auto,
-    );
-    expect(decision.status, SizeStatus.provisional);
-    expect(
-      decision.reasons,
-      contains(SizeStatusResolver.reasonUncalibratedParams),
-    );
-    expect(
-      SizeStatusResolver.resolveBand(
-        rf: 0.5,
-        sizeValue: 100,
-        curve: curve,
-        params: realParams(),
-        frontSource: FrontSource.auto,
-      ),
-      isNot(SizeStatus.ok),
-    );
-  });
-
-  test('全部 calibrated 且 r2 达标、rf 不外推时输出 ok', () {
-    final status = SizeStatusResolver.resolveBand(
+  test('存在 uncalibrated 参数时只记 params_calibration_status，不压成 provisional', () {
+    final params = realParams();
+    expect(params.calibrationStatus, ParamCalibrationStatus.uncalibrated);
+    final decision = SizeStatusResolver.resolveSizeStatusDetailed(
+      isMarker: false,
       rf: 0.5,
       sizeValue: curve.sizeAt(0.5),
       curve: curve,
-      params: calibratedParams(),
       frontSource: FrontSource.auto,
+      rfBasisProvisional: false,
+      r2Threshold: params.r2Threshold,
     );
-    expect(status, SizeStatus.ok);
+    expect(decision.status, SizeStatus.interpolated);
+    expect(decision.reasons, isEmpty);
+
+    final partialSource = originalSource.replaceFirst(
+      'status: uncalibrated\n    calibration_gel_ids: []',
+      'status: calibrated\n    calibration_gel_ids: ["GEL-STAGE2-001"]',
+    );
+    final partial = AnalysisParams.loadFromString(partialSource);
+    expect(partial.allCalibrated, isFalse);
+    expect(partial.calibrationStatus, ParamCalibrationStatus.partial);
     expect(
-      SizeStatusResolver.resolveBand(
+      calibratedParams().calibrationStatus,
+      ParamCalibrationStatus.calibrated,
+    );
+  });
+
+  test('全部 calibrated 且 r2 达标、rf 在锚点范围时输出 interpolated', () {
+    final params = calibratedParams();
+    expect(params.calibrationStatus, ParamCalibrationStatus.calibrated);
+    final status = SizeStatusResolver.resolveSizeStatus(
+      isMarker: false,
+      rf: 0.5,
+      sizeValue: curve.sizeAt(0.5),
+      curve: curve,
+      frontSource: FrontSource.auto,
+      rfBasisProvisional: false,
+      r2Threshold: params.r2Threshold,
+    );
+    expect(status, SizeStatus.interpolated);
+    expect(
+      SizeStatusResolver.resolveSizeStatus(
+        isMarker: false,
         rf: 0.5,
         sizeValue: 100,
         curve: curve,
-        params: calibratedParams(),
         frontSource: FrontSource.provisionalBottom,
+        rfBasisProvisional: false,
+        r2Threshold: params.r2Threshold,
       ),
       SizeStatus.provisional,
     );
+    expect(
+      SizeStatusResolver.resolveSizeStatus(
+        isMarker: false,
+        rf: 0.5,
+        sizeValue: 100,
+        curve: curve,
+        frontSource: FrontSource.auto,
+        rfBasisProvisional: true,
+        r2Threshold: params.r2Threshold,
+      ),
+      SizeStatus.provisional,
+    );
+  });
+
+  test('r2 低于门限时 fit_status 无效并输出 not_calculable', () {
+    final rejected = SizeStatusResolver.resolveSizeStatusDetailed(
+      isMarker: false,
+      rf: 0.5,
+      sizeValue: curve.sizeAt(0.5),
+      curve: curve.copyWith(fitStatus: FitStatus.rejected),
+      frontSource: FrontSource.auto,
+      rfBasisProvisional: false,
+      r2Threshold: 0.95,
+    );
+    expect(rejected.status, SizeStatus.notCalculable);
+    expect(rejected.reasons, contains(SizeStatusResolver.reasonFitInvalid));
+    expect(
+      SizeStatusResolver.resolveSizeStatus(
+        isMarker: false,
+        rf: 0.5,
+        sizeValue: curve.sizeAt(0.5),
+        curve: curve,
+        frontSource: FrontSource.auto,
+        rfBasisProvisional: false,
+        r2Threshold: 1.0,
+      ),
+      SizeStatus.notCalculable,
+    );
+    expect(
+      SizeStatusResolver.resolveSizeStatus(
+        isMarker: false,
+        rf: 0.5,
+        sizeValue: null,
+        curve: curve.copyWith(fitStatus: FitStatus.rejected),
+        frontSource: FrontSource.provisionalBottom,
+        rfBasisProvisional: true,
+        r2Threshold: 0.95,
+      ),
+      SizeStatus.notCalculable,
+    );
+  });
+
+  test('rf 不在 [0,1] 时 sizeStatus 为 not_calculable 而非 na', () {
+    for (final rf in <double>[-0.01, 1.01, double.nan]) {
+      final decision = SizeStatusResolver.resolveSizeStatusDetailed(
+        isMarker: false,
+        rf: rf,
+        sizeValue: 100,
+        curve: curve,
+        frontSource: FrontSource.auto,
+        rfBasisProvisional: false,
+        r2Threshold: 0.95,
+      );
+      expect(decision.status, SizeStatus.notCalculable, reason: 'rf=$rf');
+      expect(decision.status.wireName, 'not_calculable');
+      expect(decision.reasons, contains(SizeStatusResolver.reasonRfInvalid));
+    }
+  });
+
+  test('below_loq 与 saturated 只进入 quant_status，不污染 size_status', () {
+    final below = SizeStatusResolver.resolveQuantStatusDetailed(
+      isMarker: false,
+      areaAu: 50,
+      belowLoq: true,
+    );
+    expect(below.status, QuantStatus.belowLoq);
+    expect(below.status.wireName, 'below_loq');
+    final saturated = SizeStatusResolver.resolveQuantStatusDetailed(
+      isMarker: false,
+      areaAu: 50,
+      saturated: true,
+    );
+    expect(saturated.status, QuantStatus.saturated);
+    final invalid = SizeStatusResolver.resolveQuantStatusDetailed(
+      isMarker: false,
+      areaAu: null,
+    );
+    expect(invalid.status, QuantStatus.invalid);
+    final marker = SizeStatusResolver.resolveQuantStatusDetailed(
+      isMarker: true,
+      areaAu: 50,
+    );
+    expect(marker.status, QuantStatus.notApplicable);
+
+    final size = SizeStatusResolver.resolveSizeStatus(
+      isMarker: false,
+      rf: 0.5,
+      sizeValue: curve.sizeAt(0.5),
+      curve: curve,
+      frontSource: FrontSource.auto,
+      rfBasisProvisional: false,
+      r2Threshold: 0.95,
+    );
+    expect(size, SizeStatus.interpolated);
+    expect(SizeStatus.values.map((value) => value.wireName).toSet(), <String>{
+      'interpolated',
+      'extrapolated',
+      'provisional',
+      'out_of_range',
+      'not_calculable',
+      'not_applicable',
+    });
+    expect(QuantStatus.values.map((value) => value.wireName).toSet(), <String>{
+      'valid',
+      'below_loq',
+      'saturated',
+      'invalid',
+      'not_applicable',
+    });
+  });
+
+  test('rf 超出锚点但在 [0,1] 内为 extrapolated，超出外推余量为 out_of_range', () {
+    final extrapolated = SizeStatusResolver.resolveSizeStatusDetailed(
+      isMarker: false,
+      rf: 0.9,
+      sizeValue: curve.sizeAt(0.9),
+      curve: curve,
+      frontSource: FrontSource.auto,
+      rfBasisProvisional: false,
+      r2Threshold: 0.95,
+    );
+    expect(extrapolated.status, SizeStatus.extrapolated);
+    expect(
+      extrapolated.reasons,
+      contains(SizeStatusResolver.reasonRfOutsideCurve),
+    );
+    final outOfRange = SizeStatusResolver.resolveSizeStatus(
+      isMarker: false,
+      rf: 0.9,
+      sizeValue: curve.sizeAt(0.9),
+      curve: curve,
+      frontSource: FrontSource.auto,
+      rfBasisProvisional: false,
+      r2Threshold: 0.95,
+      extrapolationMarginRf: 0.05,
+    );
+    expect(outOfRange, SizeStatus.outOfRange);
   });
 }

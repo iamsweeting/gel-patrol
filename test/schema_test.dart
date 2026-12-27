@@ -38,6 +38,9 @@ void main() {
     visit(json, r'$');
     expect(json.keys, contains('analysis_id'));
     expect(json.keys, contains('overall_status'));
+    expect(json.keys, contains('params_calibration_status'));
+    expect(json['params_calibration_status'], 'calibrated');
+    expect(json.keys, contains('assay_type'));
     expect(json.keys, contains('status_reasons'));
     expect(json.containsKey('analysisId'), isFalse);
     expect(json['main_band_index'], isA<List<Object?>>());
@@ -60,7 +63,7 @@ void main() {
     expect(json['unit'], 'bp');
   });
 
-  test('json 往返后数值等价（6 位小数）', () async {
+  test('json 往返后数值按最短往返表示等价，不做六位定点截断', () async {
     final run = await makeRun();
     final encoded = jsonEncode(run.toJson());
     final decoded = jsonDecode(encoded) as Map<String, Object?>;
@@ -71,24 +74,33 @@ void main() {
     for (var i = 0; i < run.bands.length; i++) {
       final a = run.bands[i];
       final b = restored.bands[i];
-      expect(b.yCenter, closeTo(a.yCenter, 1e-6));
-      expect(b.rf, closeTo(a.rf, 1e-6));
-      expect(b.areaAu, closeTo(a.areaAu, 1e-6));
-      expect(b.peakHeight, closeTo(a.peakHeight, 1e-6));
+      expect(b.yCenter, a.yCenter);
+      expect(b.rf, a.rf);
+      expect(b.areaAu, a.areaAu);
+      expect(b.peakHeight, a.peakHeight);
       if (a.sizeValue == null) {
         expect(b.sizeValue, isNull);
       } else {
-        expect(b.sizeValue!, closeTo(a.sizeValue!, 1e-6));
+        expect(b.sizeValue, a.sizeValue);
+        expect(encoded, contains(a.sizeValue.toString()));
       }
       if (a.relativePercent == null) {
         expect(b.relativePercent, isNull);
       } else {
-        expect(b.relativePercent!, closeTo(a.relativePercent!, 1e-6));
+        expect(b.relativePercent, a.relativePercent);
       }
       expect(b.sizeStatus, a.sizeStatus);
+      expect(b.quantStatus, a.quantStatus);
     }
-    expect(restored.calibration!.r2, closeTo(run.calibration!.r2, 1e-6));
+    expect(restored.calibration!.r2, run.calibration!.r2);
+    expect(restored.calibration!.fitStatus, run.calibration!.fitStatus);
+    expect(restored.paramsCalibrationStatus, run.paramsCalibrationStatus);
     expect(restored.mainBandIndexByLane, run.mainBandIndexByLane);
+    final encodedBand = (decoded['bands'] as List<Object?>)
+        .cast<Map<String, Object?>>()
+        .firstWhere((band) => band['size_value'] != null);
+    final encodedSize = encodedBand['size_value'] as num;
+    expect(encodedSize.toString(), isNot(encodedSize.toStringAsFixed(6)));
   });
 
   test('null 字段被保留为 null 而不是 0', () async {

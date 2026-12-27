@@ -125,7 +125,7 @@ void main() {
     expect(assigned[2].sampleId, isNot('B001-L04'));
   });
 
-  test('manifest 的 lane 行 notes 含 id_src', () async {
+  test('自动编号来源只记 DATA JSON 的 sample_id_source，manifest 不再有 notes', () async {
     final appHome = await tempAppHome();
     final rawPath = rawPathForTest(appHome);
     final processor = fakeProcessor(appHome);
@@ -147,16 +147,20 @@ void main() {
       'B001-L03',
     ]);
     expect(run.lanes[1].sampleIdSource, SampleIdSource.auto);
+    expect(run.lanes[2].sampleIdSource, SampleIdSource.auto);
+    final jsonLanes = (run.toJson()['lanes'] as List<Object?>)
+        .cast<Map<String, Object?>>();
+    expect(jsonLanes[1]['sample_id_source'], 'auto');
+    expect(jsonLanes[2]['sample_id_source'], 'auto');
+    expect(jsonLanes[0]['sample_id_source'], 'none');
     final rows = ManifestProjector.rowsFor(run);
-    final laneRows = rows.skip(1).toList();
-    final notesIndex = kManifestColumns.indexOf('notes');
-    expect(laneRows[0][notesIndex], contains('id_src=none'));
-    expect(laneRows[1][notesIndex], contains('id_src=auto'));
-    expect(laneRows[2][notesIndex], contains('id_src=auto'));
+    expect(rows.length, 1 + 3); // run + lane rows (header is not a row object)
+    expect(kManifestColumns, isNot(contains('notes')));
     final manifest = await File(
       '${appHome.path}/P2026-01/$batchId/manifest.csv',
     ).readAsString();
-    expect(manifest, contains('id_src=auto'));
+    expect(manifest, isNot(contains('id_src')));
+    expect(manifest, isNot(contains('notes')));
   });
 
   test('统计默认排除 unassigned', () {

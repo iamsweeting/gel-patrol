@@ -22,6 +22,8 @@ Future<AnalysisRun> runAnalyze(
 String manifestPath(Directory appHome) =>
     '${appHome.path}/P2026-01/20261227_B001/manifest.csv';
 
+List<String> columnsOf(String line) => line.split(',');
+
 void main() {
   test('首次写入生成表头且列序与本规范一致', () async {
     final appHome = await tempAppHome();
@@ -31,35 +33,42 @@ void main() {
     ).readAsString()).split('\n');
     expect(lines.first, manifestHeaderLine);
     expect(lines.first.split(','), kManifestColumns);
-    expect(kManifestColumns.length, 26);
+    expect(kManifestColumns.length, 25);
     expect(kManifestColumns, <String>[
-      'record_kind',
       'analysis_id',
-      'analyzed_at',
-      'project',
-      'batch',
-      'sample_id',
-      'lane_index',
-      'lane_role',
-      'algo_version',
       'revision',
+      'record_kind',
+      'analysis_time',
+      'project',
+      'batch_id',
+      'algorithm_version',
       'params_snapshot_sha256',
-      'raw_file',
       'raw_sha256_12',
+      'lane_count',
+      'curve_a_log10_size',
+      'curve_b_log10_size_per_rf',
+      'curve_r2',
+      'overall_status',
+      'lane_index',
+      'sample_id',
+      'role',
       'rf_start',
       'rf_end',
-      'size_value',
-      'unit',
-      'size_status',
-      'peak_area_au',
+      'main_band_size_value',
+      'main_band_size_unit',
+      'area_au',
       'relative_percent',
-      'curve_a',
-      'curve_b',
-      'curve_r2',
-      'operator',
-      'band_count',
-      'notes',
+      'size_status',
+      'quant_status',
     ]);
+    for (final removed in <String>[
+      'operator',
+      'notes',
+      'peak_area_au',
+      'analyzed_at',
+    ]) {
+      expect(kManifestColumns, isNot(contains(removed)));
+    }
   });
 
   test('一次分析写入 1 条 run 行 + N 条 lane 行', () async {
@@ -70,11 +79,16 @@ void main() {
     ).readAsString()).split('\n').where((line) => line.isNotEmpty).toList();
     expect(run.lanes.length, 3);
     expect(lines.length, 1 + 1 + 3);
-    expect(lines[1], startsWith('run,'));
-    expect(lines[2], startsWith('lane,'));
-    expect(lines[3], startsWith('lane,'));
-    expect(lines[4], startsWith('lane,'));
-    expect(lines.skip(1).where((line) => line.startsWith('lane,')).length, 3);
+    expect(columnsOf(lines[1]).length, 25);
+    expect(columnsOf(lines[2]).length, 25);
+    expect(columnsOf(lines[1])[2], 'run');
+    expect(columnsOf(lines[2])[2], 'lane');
+    expect(columnsOf(lines[3])[2], 'lane');
+    expect(columnsOf(lines[4])[2], 'lane');
+    expect(
+      lines.skip(1).where((line) => columnsOf(line)[2] == 'lane').length,
+      3,
+    );
   });
 
   test('第二次追加不重写表头', () async {
@@ -90,10 +104,13 @@ void main() {
     expect(lines.where((line) => line == manifestHeaderLine).length, 1);
     expect(lines.length, 1 + 2 * (1 + 3));
     expect(second.length, greaterThan(firstLength));
-    expect(lines.where((line) => line.startsWith('run,')).length, 2);
-    final revisions = lines
-        .where((line) => line.startsWith('run,'))
-        .map((line) => line.split(',')[kManifestColumns.indexOf('revision')])
+    final runLines = lines
+        .skip(1)
+        .where((line) => columnsOf(line)[2] == 'run')
+        .toList();
+    expect(runLines.length, 2);
+    final revisions = runLines
+        .map((line) => columnsOf(line)[kManifestColumns.indexOf('revision')])
         .toList();
     expect(revisions, <String>['1', '2']);
   });
@@ -103,7 +120,7 @@ void main() {
     final run = await runAnalyze(appHome);
     final path = manifestPath(appHome);
     final lines = (await File(path).readAsString()).split('\n');
-    lines[0] = 'record_kind,analysis_id,TAMPERED';
+    lines[0] = 'analysis_id,revision,TAMPERED';
     await File(path).writeAsString(lines.join('\n'));
     final before = await File(path).readAsString();
     await expectLater(
@@ -113,53 +130,59 @@ void main() {
     expect(await File(path).readAsString(), before);
   });
 
-  test('run 行的 lane 专属列为空', () async {
+  test('run 行填 1–14 列，lane 专属 15–25 列为空', () async {
     final appHome = await tempAppHome();
     final run = await runAnalyze(appHome);
     final rows = ManifestProjector.rowsFor(run);
     final runRow = rows.first;
     expect(runRow.length, kManifestColumns.length);
-    for (final column in <String>[
-      'sample_id',
-      'lane_index',
-      'lane_role',
-      'rf_start',
-      'rf_end',
-      'size_value',
-      'unit',
-      'size_status',
-      'peak_area_au',
-      'relative_percent',
-    ]) {
-      expect(runRow[kManifestColumns.indexOf(column)], isEmpty, reason: column);
-    }
-    for (final column in <String>[
-      'analysis_id',
-      'analyzed_at',
-      'project',
-      'batch',
-      'algo_version',
-      'revision',
-      'params_snapshot_sha256',
-      'raw_file',
-      'raw_sha256_12',
-      'curve_a',
-      'curve_b',
-      'curve_r2',
-      'operator',
-      'band_count',
-      'notes',
-    ]) {
+    for (final column in kManifestColumns.sublist(0, 14)) {
       expect(
         runRow[kManifestColumns.indexOf(column)],
         isNotEmpty,
         reason: column,
       );
     }
-    expect(runRow[kManifestColumns.indexOf('notes')], 'lane_count=3;unit=bp');
+    for (final column in kManifestColumns.sublist(14)) {
+      expect(runRow[kManifestColumns.indexOf(column)], isEmpty, reason: column);
+    }
+    expect(runRow[2], 'run');
+    expect(runRow[kManifestColumns.indexOf('lane_count')], '3');
+    expect(runRow[kManifestColumns.indexOf('overall_status')], 'ok');
+    expect(runRow[kManifestColumns.indexOf('analysis_time')], run.analyzedAt);
+    // No run-level notes / operator escape hatch.
+    expect(kManifestColumns.any((column) => column.contains('notes')), isFalse);
+
+    final markerRow = rows[1];
+    expect(markerRow[kManifestColumns.indexOf('sample_id')], isEmpty);
+    expect(markerRow[kManifestColumns.indexOf('role')], 'marker');
     expect(
-      runRow[kManifestColumns.indexOf('band_count')],
-      run.bands.length.toString(),
+      markerRow[kManifestColumns.indexOf('size_status')],
+      'not_applicable',
     );
+    expect(
+      markerRow[kManifestColumns.indexOf('quant_status')],
+      'not_applicable',
+    );
+
+    // A fully populated sample lane exercises all columns 15-25.
+    final laneRow = rows[2];
+    for (var i = 0; i < 3; i++) {
+      expect(laneRow[i], isNotEmpty, reason: kManifestColumns[i]);
+    }
+    for (final column in kManifestColumns.sublist(3, 14)) {
+      expect(
+        laneRow[kManifestColumns.indexOf(column)],
+        isEmpty,
+        reason: column,
+      );
+    }
+    for (final column in kManifestColumns.sublist(14)) {
+      expect(
+        laneRow[kManifestColumns.indexOf(column)],
+        isNotEmpty,
+        reason: column,
+      );
+    }
   });
 }

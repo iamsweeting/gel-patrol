@@ -2,9 +2,14 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gel_patrol/domain/manifest.dart';
 import 'package:gel_patrol/domain/models/analysis_run.dart';
 import 'package:gel_patrol/domain/models/band.dart';
+import 'package:gel_patrol/domain/models/calibration.dart';
 import 'package:gel_patrol/domain/models/lane.dart';
+import 'package:gel_patrol/domain/params.dart';
+import 'package:gel_patrol/processor/fake_gel_processor.dart';
+import 'package:gel_patrol/processor/result_writer.dart';
 import 'package:path/path.dart' as p;
 
 import 'test_helpers.dart';
@@ -18,14 +23,46 @@ Future<AnalysisRun> analyzeWith(
   Directory appHome, {
   DateTime Function()? clock,
   bool calibrated = true,
+  AnalysisParams? params,
+  String? fixtureFilePath,
 }) {
   final rawPath = rawPathForTest(appHome);
-  return fakeProcessor(appHome, clock: clock).analyze(
+  final processor = fixtureFilePath == null
+      ? fakeProcessor(appHome, clock: clock)
+      : FakeGelProcessor(
+          appHome: appHome.path,
+          fixturePath: fixtureFilePath,
+          clock: clock ?? fixedClock,
+        );
+  return processor.analyze(
     rawPath: rawPath,
-    params: calibrated ? calibratedParams() : realParams(),
+    params: params ?? (calibrated ? calibratedParams() : realParams()),
     assignment: manualAssignment(),
     meta: sampleMeta(),
   );
+}
+
+/// Writes a temporary fixture derived from the checked-in fixture by [edit].
+Future<String> editedFixture(
+  Directory appHome,
+  void Function(Map<String, dynamic> fixture) edit,
+) async {
+  final raw = File(fixturePath('fake_analysis.json')).readAsStringSync();
+  final fixture = jsonDecode(raw) as Map<String, dynamic>;
+  edit(fixture);
+  final path = p.join(appHome.path, 'edited_fixture.json');
+  await File(path).writeAsString(jsonEncode(fixture));
+  return path;
+}
+
+AnalysisParams highR2ThresholdParams() {
+  final source = File('config/algorithm.yaml').readAsStringSync().replaceFirst(
+    'r2_threshold:\n    value: 0.95',
+    'r2_threshold:\n    value: 1.1',
+  );
+  return AnalysisParams.loadFromString(
+    source,
+  ).withAllCalibrated(calibrationGelId: 'GEL-STAGE2-001');
 }
 
 void main() {
@@ -42,8 +79,10 @@ void main() {
     ]);
     expect(run.calibration, isNotNull);
     expect(run.calibration!.nPoints, 5);
+    expect(run.calibration!.fitStatus, FitStatus.valid);
     expect(run.calibration!.r2, greaterThanOrEqualTo(0.95));
-    expect(run.overallStatus, LaneStatus.provisional);
+    expect(run.paramsCalibrationStatus, ParamCalibrationStatus.calibrated);
+    expect(run.overallStatus, LaneStatus.ok);
 
     final dir = batchDir(appHome);
     for (final sub in <String>['raw', 'annotated', 'data', 'report', 'logs']) {
@@ -60,19 +99,37 @@ void main() {
     }
     final png = await annotated.readAsBytes();
     expect(png.take(8).toList(), <int>[137, 80, 78, 71, 13, 10, 26, 10]);
-    final decoded =
-        jsonDecode(await json.readAsString()) as Map<String, Object?>;
+    final jsonText = await json.readAsString();
+    final decoded = jsonDecode(jsonText) as Map<String, Object?>;
     expect(decoded['analysis_id'], run.analysisId);
-    expect(decoded['overall_status'], 'provisional');
-    expect((decoded['status_reasons'] as List<Object?>), isNotEmpty);
+    expect(decoded['overall_status'], 'ok');
+    expect(decoded['params_calibration_status'], 'calibrated');
+    expect(
+      decoded['calibration'] as Map<String, Object?>,
+      containsPair('fit_status', 'valid'),
+    );
+    expect(decoded['status_reasons'] as List<Object?>, isNotEmpty);
     final lines = (await manifest.readAsString())
         .split('\n')
         .where((line) => line.isNotEmpty)
         .toList();
     expect(lines.length, 1 + 1 + 3);
+    expect(lines[0], kManifestColumns.join(','));
     // Raw bytes are fixture data and untouched by the writer.
-    final raw = File(rawPathForTest(appHome));
-    expect(await raw.length(), 8);
+    expect(await File(rawPathForTest(appHome)).length(), 8);
+
+    // B6: no fixed-decimal truncation in JSON or manifest numeric fields.
+    final sampleSize = run.bands
+        .firstWhere((band) => band.laneIndex == 2)
+        .sizeValue!;
+    expect(sampleSize.toString(), isNot(sampleSize.toStringAsFixed(6)));
+    expect(jsonText, contains(sampleSize.toString()));
+    final manifestText = await manifest.readAsString();
+    expect(manifestText, contains(run.calibration!.a.toString()));
+    expect(
+      manifestText,
+      isNot(contains(run.calibration!.a.toStringAsFixed(6))),
+    );
   });
 
   test('Rf 单调递增（带越靠下 Rf 越大）', () async {
@@ -97,30 +154,42 @@ void main() {
     expect(high.rf, greaterThan(low.rf));
   });
 
-  test('曲线 r2 在 0.95 以上时 sizeStatus 为 ok', () async {
-    final appHome = await tempAppHome();
-    final run = await analyzeWith(appHome);
-    expect(run.calibration!.r2, greaterThanOrEqualTo(0.95));
-    final lane2 = run.bands.where((b) => b.laneIndex == 2).toList();
-    expect(lane2, hasLength(2));
-    for (final band in lane2) {
-      expect(band.sizeStatus, SizeStatus.ok);
-      expect(band.sizeValue, isNotNull);
-      expect(band.unit, 'bp');
-    }
-    // Default uncalibrated config must never yield ok.
-    final otherHome = await tempAppHome();
-    final uncalibrated = await analyzeWith(otherHome, calibrated: false);
-    expect(
-      uncalibrated.bands
-          .where((b) => b.laneIndex == 2)
-          .map((b) => b.sizeStatus),
-      everyElement(SizeStatus.provisional),
-    );
-    expect(uncalibrated.overallStatus, LaneStatus.provisional);
-  });
+  test(
+    'r2 达标且 rf 在锚点范围内时 sizeStatus 为 interpolated，未标定不压成 provisional',
+    () async {
+      final appHome = await tempAppHome();
+      final run = await analyzeWith(appHome);
+      expect(run.calibration!.r2, greaterThanOrEqualTo(0.95));
+      final lane2 = run.bands.where((b) => b.laneIndex == 2).toList();
+      expect(lane2, hasLength(2));
+      for (final band in lane2) {
+        expect(band.sizeStatus, SizeStatus.interpolated);
+        expect(band.sizeValue, isNotNull);
+        expect(band.unit, 'bp');
+      }
+      // The checked-in config is all uncalibrated; that only changes the run-level
+      // calibration coverage summary and must not degrade sizes/overall status.
+      final otherHome = await tempAppHome();
+      final uncalibrated = await analyzeWith(otherHome, calibrated: false);
+      expect(
+        uncalibrated.paramsCalibrationStatus,
+        ParamCalibrationStatus.uncalibrated,
+      );
+      expect(
+        uncalibrated.bands
+            .where((b) => b.laneIndex == 2)
+            .map((b) => b.sizeStatus),
+        everyElement(SizeStatus.interpolated),
+      );
+      expect(uncalibrated.overallStatus, LaneStatus.ok);
+      expect(
+        uncalibrated.statusReasons,
+        isNot(contains('uncalibrated_params')),
+      );
+    },
+  );
 
-  test('rf 超出 rfMin/rfMax 时 sizeStatus 为 provisional', () async {
+  test('rf 超出锚点但在 [0,1] 内时 sizeStatus 为 extrapolated', () async {
     final appHome = await tempAppHome();
     final run = await analyzeWith(appHome);
     final curve = run.calibration!;
@@ -128,7 +197,9 @@ void main() {
       (band) => band.laneIndex == 3 && band.rf > curve.rfMax,
     );
     expect(outside.rf, greaterThan(curve.rfMax));
-    expect(outside.sizeStatus, SizeStatus.provisional);
+    expect(outside.rf, lessThanOrEqualTo(1));
+    expect(outside.sizeStatus, SizeStatus.extrapolated);
+    expect(outside.quantStatus, QuantStatus.valid);
     expect(outside.sizeValue, isNotNull);
     expect(outside.statusReasons, contains('rf_outside_curve'));
     expect(
@@ -136,7 +207,7 @@ void main() {
           .where((band) => band.laneIndex == 3 && band.rf < curve.rfMax)
           .single
           .sizeStatus,
-      SizeStatus.ok,
+      SizeStatus.interpolated,
     );
   });
 
@@ -149,7 +220,10 @@ void main() {
       (lane) => lane.role == LaneRole.sample,
     )) {
       final bands = run.bands.where((b) => b.laneIndex == lane.index).toList();
-      final sum = bands.fold<double>(0, (sum, b) => sum + b.relativePercent!);
+      final sum = bands.fold<double>(
+        0,
+        (sum, b) => sum + (b.relativePercent ?? 0),
+      );
       expect(sum, closeTo(100, 1e-9), reason: 'lane ${lane.index}');
     }
     final lane2 = run.bands.where((b) => b.laneIndex == 2).toList();
@@ -218,22 +292,162 @@ void main() {
       clock: () => DateTime(2026, 12, 27, 3, 31, 0),
     );
     expect(second.revision, 2);
+    expect(second.parentRevision, 1);
     expect(second.analysisId, endsWith('_v0.1_r0002'));
     final lines = (await File(
       path,
     ).readAsString()).split('\n').where((line) => line.isNotEmpty).toList();
     expect(lines.length, 1 + 2 * (1 + 3));
-    expect(lines.where((line) => line.startsWith('run,')).length, 2);
-    expect(lines.where((line) => line.startsWith('lane,')).length, 6);
-    expect(
-      lines.first,
-      'record_kind,analysis_id,analyzed_at,project,batch,sample_id,lane_index,lane_role,algo_version,revision,params_snapshot_sha256,raw_file,raw_sha256_12,rf_start,rf_end,size_value,unit,size_status,peak_area_au,relative_percent,curve_a,curve_b,curve_r2,operator,band_count,notes',
-    );
+    expect(lines.where((line) => line.split(',')[2] == 'run').length, 2);
+    expect(lines.where((line) => line.split(',')[2] == 'lane').length, 6);
+    expect(lines.first, kManifestColumns.join(','));
     expect(
       await File(
         p.join(batchDir(appHome), 'data', 'DATA_${base}_v0.1_r0002.json'),
       ).exists(),
       isTrue,
+    );
+  });
+
+  test('DATA CSV 为泳道级：行数等于 lane 数，条带明细只在 JSON', () async {
+    final appHome = await tempAppHome();
+    final run = await analyzeWith(appHome);
+    final csv = File(
+      p.join(batchDir(appHome), 'data', 'DATA_${base}_v0.1_r0001.csv'),
+    );
+    final data = (await csv.readAsString())
+        .split('\n')
+        .where((line) => line.isNotEmpty)
+        .toList();
+    expect(data.length, 1 + run.laneCount);
+    expect(data.length, isNot(1 + run.bandCount));
+    expect(data.first.split(','), ResultWriter.dataCsvHeader);
+    expect(ResultWriter.dataCsvHeader.length, 25);
+    for (final line in data.skip(1)) {
+      expect(line.split(',').length, 25);
+    }
+    expect(ResultWriter.dataCsvHeader, isNot(contains('y_center_px')));
+    expect(ResultWriter.dataCsvHeader, isNot(contains('band_id')));
+    expect(data.join('\n'), isNot(contains('y_center_px')));
+    // Shortest round-trip numbers, not six-place fixed decimals.
+    expect(data.last.split(',').last, 'valid');
+    final json =
+        jsonDecode(
+              await File(
+                p.join(
+                  batchDir(appHome),
+                  'data',
+                  'DATA_${base}_v0.1_r0001.json',
+                ),
+              ).readAsString(),
+            )
+            as Map<String, Object?>;
+    expect((json['bands'] as List<Object?>).length, run.bandCount);
+  });
+
+  test('低 r2 使 fit_status 无效，sample 条带为 not_calculable', () async {
+    final appHome = await tempAppHome();
+    final run = await analyzeWith(appHome, params: highR2ThresholdParams());
+    expect(run.paramsCalibrationStatus, ParamCalibrationStatus.calibrated);
+    expect(run.calibration!.fitStatus, FitStatus.rejected);
+    expect(run.calibration!.r2, lessThan(1.1));
+    final sampleBands = run.bands.where(
+      (band) => band.laneIndex == 2 || band.laneIndex == 3,
+    );
+    for (final band in sampleBands) {
+      expect(band.sizeStatus, SizeStatus.notCalculable);
+      expect(band.sizeValue, isNull);
+      expect(band.quantStatus, QuantStatus.valid);
+      expect(band.statusReasons, contains('fit_status_invalid'));
+    }
+    // Fit failure is a size-status matter, not a temporary-Rf provisional or
+    // an unassigned lane; overall_status stays based on those two flags.
+    expect(run.overallStatus, LaneStatus.ok);
+    final json =
+        jsonDecode(
+              await File(
+                p.join(
+                  batchDir(appHome),
+                  'data',
+                  'DATA_${base}_v0.1_r0001.json',
+                ),
+              ).readAsString(),
+            )
+            as Map<String, Object?>;
+    expect(
+      (json['calibration'] as Map<String, Object?>)['fit_status'],
+      'rejected',
+    );
+  });
+
+  test('provisional 只来自临时 Rf 基准或 provisional 标曲基准', () async {
+    final appHome = await tempAppHome();
+    final fixtureFile = await editedFixture(appHome, (fixture) {
+      fixture['front_source'] = 'provisional_bottom';
+    });
+    final run = await analyzeWith(appHome, fixtureFilePath: fixtureFile);
+    for (final lane in run.lanes) {
+      expect(lane.frontSource, FrontSource.provisionalBottom);
+    }
+    final sampleBands = run.bands.where((band) => band.laneIndex >= 2);
+    for (final band in sampleBands) {
+      expect(band.sizeStatus, SizeStatus.provisional);
+      expect(band.sizeValue, isNotNull);
+      expect(
+        band.statusReasons,
+        anyOf(contains('front_provisional'), contains('rf_basis_provisional')),
+      );
+    }
+    expect(run.overallStatus, LaneStatus.provisional);
+    expect(run.statusReasons, contains('front_provisional'));
+  });
+
+  test('below_loq 与 saturated 只改 quant_status，仍进入面积分母', () async {
+    final appHome = await tempAppHome();
+    final fixtureFile = await editedFixture(appHome, (fixture) {
+      final lanes = fixture['lanes'] as List<dynamic>;
+      final sampleBands =
+          (lanes[1] as Map<String, dynamic>)['bands'] as List<dynamic>;
+      (sampleBands[0] as Map<String, dynamic>)['below_loq'] = true;
+      (sampleBands[1] as Map<String, dynamic>)['saturated'] = true;
+    });
+    final run = await analyzeWith(appHome, fixtureFilePath: fixtureFile);
+    final lane2 = run.bands.where((band) => band.laneIndex == 2).toList();
+    expect(lane2[0].quantStatus, QuantStatus.belowLoq);
+    expect(lane2[1].quantStatus, QuantStatus.saturated);
+    for (final band in lane2) {
+      expect(band.sizeStatus, SizeStatus.interpolated);
+      expect(band.areaAu, isNotNull);
+    }
+    expect(lane2[0].relativePercent, closeTo(75, 1e-9));
+    expect(lane2[1].relativePercent, closeTo(25, 1e-9));
+    expect(run.overallStatus, LaneStatus.ok);
+    expect(run.statusReasons, containsAll(<String>['below_loq', 'saturated']));
+  });
+
+  test('invalid 面积为空且不计入泳道合计与相对百分比分母', () async {
+    final appHome = await tempAppHome();
+    final fixtureFile = await editedFixture(appHome, (fixture) {
+      final lanes = fixture['lanes'] as List<dynamic>;
+      final sampleBands =
+          (lanes[1] as Map<String, dynamic>)['bands'] as List<dynamic>;
+      (sampleBands[0] as Map<String, dynamic>)['area_au'] = null;
+    });
+    final run = await analyzeWith(appHome, fixtureFilePath: fixtureFile);
+    final lane2 = run.bands.where((band) => band.laneIndex == 2).toList();
+    expect(lane2[0].areaAu, isNull);
+    expect(lane2[0].quantStatus, QuantStatus.invalid);
+    expect(lane2[0].relativePercent, isNull);
+    // size status is independent of quant reliability (still in anchor range).
+    expect(lane2[0].sizeStatus, SizeStatus.interpolated);
+    expect(lane2[1].areaAu, 1000);
+    expect(lane2[1].quantStatus, QuantStatus.valid);
+    expect(lane2[1].relativePercent, closeTo(100, 1e-9));
+    final lane2Manifest = ManifestProjector.rowsFor(run)[2];
+    expect(lane2Manifest[kManifestColumns.indexOf('area_au')], '1000.0');
+    expect(
+      lane2Manifest[kManifestColumns.indexOf('relative_percent')],
+      '100.0',
     );
   });
 }

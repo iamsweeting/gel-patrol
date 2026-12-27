@@ -1,5 +1,17 @@
 import 'dart:math' as math;
 
+enum FitStatus { valid, rejected }
+
+extension FitStatusInfo on FitStatus {
+  String get wireName => name;
+}
+
+FitStatus fitStatusFromWire(String value) => switch (value) {
+  'valid' => FitStatus.valid,
+  'rejected' => FitStatus.rejected,
+  _ => throw FormatException('Unknown fit_status: $value'),
+};
+
 /// A marker anchor: a known size at a measured Rf.
 class CalibrationPoint {
   const CalibrationPoint({
@@ -27,6 +39,7 @@ class CalibrationCurve {
     required this.unit,
     required this.rfMin,
     required this.rfMax,
+    this.fitStatus = FitStatus.valid,
   });
 
   final double a;
@@ -36,10 +49,22 @@ class CalibrationCurve {
   final String unit;
   final double rfMin;
   final double rfMax;
+  final FitStatus fitStatus;
 
   double sizeAt(double rf) => math.pow(10, a * rf + b).toDouble();
 
   bool isExtrapolated(double rf) => rf < rfMin || rf > rfMax;
+
+  CalibrationCurve copyWith({FitStatus? fitStatus}) => CalibrationCurve(
+    a: a,
+    b: b,
+    r2: r2,
+    nPoints: nPoints,
+    unit: unit,
+    rfMin: rfMin,
+    rfMax: rfMax,
+    fitStatus: fitStatus ?? this.fitStatus,
+  );
 
   /// Ordinary least-squares fit. Returns null below two usable markers, for
   /// non-finite/non-positive sizes, or when Rf has no variance.
@@ -106,6 +131,7 @@ class CalibrationCurve {
     'unit': unit,
     'rf_min': rfMin,
     'rf_max': rfMax,
+    'fit_status': fitStatus.wireName,
   };
 
   factory CalibrationCurve.fromJson(Map<String, Object?> json) =>
@@ -117,5 +143,8 @@ class CalibrationCurve {
         unit: json['unit'] as String,
         rfMin: (json['rf_min'] as num).toDouble(),
         rfMax: (json['rf_max'] as num).toDouble(),
+        fitStatus: fitStatusFromWire(
+          (json['fit_status'] as String?) ?? 'valid',
+        ),
       );
 }

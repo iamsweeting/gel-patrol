@@ -148,15 +148,17 @@ class FakeGelProcessor implements GelProcessor {
           ? (yCenter - top) / (front - top)
           : 0.0;
       final isMarker = lane.role == LaneRole.marker;
-      final SizeStatus initialStatus;
+      final QuantStatus initialQuantStatus;
       if (isMarker) {
-        initialStatus = SizeStatus.na;
+        initialQuantStatus = QuantStatus.notApplicable;
+      } else if (band['area_au'] == null) {
+        initialQuantStatus = QuantStatus.invalid;
       } else if (band['saturated'] == true) {
-        initialStatus = SizeStatus.saturated;
+        initialQuantStatus = QuantStatus.saturated;
       } else if (band['below_loq'] == true) {
-        initialStatus = SizeStatus.belowLoq;
+        initialQuantStatus = QuantStatus.belowLoq;
       } else {
-        initialStatus = SizeStatus.na;
+        initialQuantStatus = QuantStatus.valid;
       }
       out.add(
         Band(
@@ -165,11 +167,12 @@ class FakeGelProcessor implements GelProcessor {
           yBottom: (band['y_bottom_px'] as num).toDouble(),
           yCenter: yCenter,
           rf: rf,
-          areaAu: (band['area_au'] as num).toDouble(),
+          areaAu: (band['area_au'] as num?)?.toDouble(),
           peakHeight: (band['peak_height'] as num).toDouble(),
           sizeValue: null,
           unit: params.sizeUnit,
-          sizeStatus: initialStatus,
+          sizeStatus: SizeStatus.notApplicable,
+          quantStatus: initialQuantStatus,
           relativePercent: null,
           markerKnownSize: isMarker
               ? (band['marker_known_size'] as num?)?.toDouble()
@@ -222,7 +225,20 @@ class FakeGelProcessor implements GelProcessor {
         );
       }
     }
-    final curve = CalibrationCurve.fit(markerPoints, unit: params.sizeUnit);
+    final fittedCurve = CalibrationCurve.fit(
+      markerPoints,
+      unit: params.sizeUnit,
+    );
+    final fitValid =
+        fittedCurve != null &&
+        fittedCurve.fitStatus == FitStatus.valid &&
+        fittedCurve.r2 >= params.r2Threshold;
+    final curve = fittedCurve == null || fitValid
+        ? fittedCurve
+        : fittedCurve.copyWith(fitStatus: FitStatus.rejected);
+    final rfBasisProvisional = lanes.any(
+      (lane) => lane.role == LaneRole.marker && lane.frontSource.isProvisional,
+    );
     final lanesByIndex = <int, Lane>{
       for (final lane in lanes) lane.index: lane,
     };
@@ -235,7 +251,8 @@ class FakeGelProcessor implements GelProcessor {
           band.copyWith(
             sizeValue: null,
             unit: params.sizeUnit,
-            sizeStatus: SizeStatus.na,
+            sizeStatus: SizeStatus.notApplicable,
+            quantStatus: QuantStatus.notApplicable,
             relativePercent: null,
             statusReasons: const <String>[],
           ),
@@ -243,27 +260,39 @@ class FakeGelProcessor implements GelProcessor {
         continue;
       }
       if (lane.role == LaneRole.empty) continue;
-      final belowLoq = band.sizeStatus == SizeStatus.belowLoq;
-      final saturated = band.sizeStatus == SizeStatus.saturated;
-      final sizeValue = band.rf >= 0 && band.rf <= 1
+      final belowLoq = band.quantStatus == QuantStatus.belowLoq;
+      final saturated = band.quantStatus == QuantStatus.saturated;
+      final sizeValue = band.rf >= 0 && band.rf <= 1 && fitValid
           ? curve?.sizeAt(band.rf)
           : null;
-      final decision = SizeStatusResolver.resolveBandDetailed(
+      final decision = SizeStatusResolver.resolveSizeStatusDetailed(
+        isMarker: false,
         rf: band.rf,
         sizeValue: sizeValue,
         curve: curve,
-        params: params,
         frontSource: lane.frontSource,
+        rfBasisProvisional: rfBasisProvisional,
+        r2Threshold: params.r2Threshold,
+        extrapolationMarginRf: params.extrapolationMarginRf,
+      );
+      final quantDecision = SizeStatusResolver.resolveQuantStatusDetailed(
+        isMarker: false,
+        areaAu: band.areaAu,
         belowLoq: belowLoq,
         saturated: saturated,
       );
+      final reasons = <String>{
+        ...decision.reasons,
+        ...quantDecision.reasons,
+      }.toList(growable: false);
       bands.add(
         band.copyWith(
           sizeValue: sizeValue,
           unit: params.sizeUnit,
           sizeStatus: decision.status,
+          quantStatus: quantDecision.status,
           relativePercent: null,
-          statusReasons: decision.reasons,
+          statusReasons: reasons,
         ),
       );
     }
@@ -291,9 +320,19 @@ class FakeGelProcessor implements GelProcessor {
           .where((band) => band.laneIndex == lane.index)
           .toList();
       laneStatuses.add(
-        SizeStatusResolver.resolveLaneStatus(lane: lane, laneBands: laneBands),
+        SizeStatusResolver.resolveLaneStatus(
+          lane: lane,
+          laneBands: laneBands,
+          rfBasisProvisional: rfBasisProvisional,
+        ),
       );
-      reasons.addAll(SizeStatusResolver.laneReasons(lane, laneBands));
+      reasons.addAll(
+        SizeStatusResolver.laneReasons(
+          lane,
+          laneBands,
+          rfBasisProvisional: rfBasisProvisional,
+        ),
+      );
     }
     final overallStatus = SizeStatusResolver.resolveRunStatus(laneStatuses);
 
@@ -309,6 +348,10 @@ class FakeGelProcessor implements GelProcessor {
       project: parsedRaw.project!,
       batch: meta.batch,
       operator: meta.operator,
+      paramsCalibrationStatus: params.calibrationStatus,
+      assayType: params.sizeUnit == 'kDa'
+          ? 'protein_sds_page'
+          : 'nucleic_acid_agarose',
       algoVersion: params.algoVersion,
       revision: 1,
       paramsSnapshotSha256: params.configSha256,

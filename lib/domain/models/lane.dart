@@ -174,6 +174,16 @@ class Lane {
   bool get hasAssignedSample =>
       role == LaneRole.sample && sampleIdStatus == SampleIdStatus.assigned;
 
+  /// Presentation-level lane identifier derived from the final 1-based index.
+  String get laneId => 'L${index.toString().padLeft(2, '0')}';
+
+  /// Lane-level Rf reference status used by DATA CSV projection.
+  String get rfStatusWire {
+    if (frontSource.isProvisional) return 'provisional';
+    if (frontSource.isConfirmed) return 'valid';
+    return 'not_calculable';
+  }
+
   Lane copyWith({
     int? index,
     double? xLeft,

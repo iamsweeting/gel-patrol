@@ -5,10 +5,11 @@ import 'package:gel_patrol/domain/quant.dart';
 
 Band band({
   int laneIndex = 2,
-  double area = 100,
+  double? area = 100,
   double peak = 100,
   double y = 200,
-  SizeStatus status = SizeStatus.ok,
+  SizeStatus sizeStatus = SizeStatus.interpolated,
+  QuantStatus quantStatus = QuantStatus.valid,
 }) => Band(
   laneIndex: laneIndex,
   yTop: y - 5,
@@ -19,7 +20,8 @@ Band band({
   peakHeight: peak,
   sizeValue: 100,
   unit: 'bp',
-  sizeStatus: status,
+  sizeStatus: sizeStatus,
+  quantStatus: quantStatus,
   relativePercent: null,
 );
 
@@ -34,7 +36,7 @@ Lane sampleLane({int index = 2}) => Lane(
 );
 
 void main() {
-  test('area_au 逐像素截断：负偏差不抵扣正信号', () {
+  test('area_au 整体相减：负偏差可抵扣正信号，结果下限为 0', () {
     final image = Gray8Image(<List<int>>[
       <int>[10, 5, 20, 10],
       <int>[10, 5, 20, 10],
@@ -48,10 +50,26 @@ void main() {
       bandBottom: 3,
       backgroundWindowPx: 1,
     );
-    // Per pixel: max(0,-5)+max(0,10)=10 per row, total 30.
-    // Clamping only the total would produce 3 * (25-20) = 15.
-    expect(area, 30);
-    expect(area, isNot(15));
+    // Whole sum per row: (5-10)+(20-10)=5; total 3*5=15.
+    // The old per-pixel clamp would have produced 3*(0+10)=30.
+    expect(area, 15);
+    expect(area, isNot(30));
+
+    final negativeRows = Gray8Image(<List<int>>[
+      <int>[50, 40, 45, 50],
+      <int>[50, 40, 45, 50],
+    ]);
+    expect(
+      areaAu(
+        image: negativeRows,
+        laneLeft: 1,
+        laneRight: 3,
+        bandTop: 0,
+        bandBottom: 2,
+        backgroundWindowPx: 1,
+      ),
+      0,
+    );
   });
 
   test('background_window 变化不改变平坦区域的 area_au', () {
@@ -130,10 +148,21 @@ void main() {
     );
     final sample = sampleLane();
     final bands = <Band>[
-      band(laneIndex: 1, area: 999, status: SizeStatus.na),
-      band(laneIndex: 2, area: 50, status: SizeStatus.ok),
-      band(laneIndex: 2, area: 30, status: SizeStatus.belowLoq),
-      band(laneIndex: 2, area: 20, status: SizeStatus.saturated),
+      band(
+        laneIndex: 1,
+        area: 999,
+        sizeStatus: SizeStatus.notApplicable,
+        quantStatus: QuantStatus.notApplicable,
+      ),
+      band(laneIndex: 2, area: 50, quantStatus: QuantStatus.valid),
+      band(laneIndex: 2, area: 30, quantStatus: QuantStatus.belowLoq),
+      band(laneIndex: 2, area: 20, quantStatus: QuantStatus.saturated),
+      band(
+        laneIndex: 2,
+        area: null,
+        sizeStatus: SizeStatus.notCalculable,
+        quantStatus: QuantStatus.invalid,
+      ),
     ];
     final assigned = assignRelativePercentages(
       lanes: <Lane>[marker, sample],
@@ -143,11 +172,15 @@ void main() {
     expect(assigned[1].relativePercent, closeTo(50, 1e-9));
     expect(assigned[2].relativePercent, closeTo(30, 1e-9));
     expect(assigned[3].relativePercent, closeTo(20, 1e-9));
+    // invalid/null area is excluded from the denominator and gets no percent.
+    expect(assigned[4].relativePercent, isNull);
     expect(
-      assigned.skip(1).fold<double>(0, (sum, b) => sum + b.relativePercent!),
+      assigned
+          .where((b) => b.relativePercent != null)
+          .fold<double>(0, (sum, b) => sum + b.relativePercent!),
       closeTo(100, 1e-9),
     );
-    // No band in the sample lane => null, never zero.
+    // No band in the sample lane => empty, never a fabricated zero.
     expect(
       relativePercentagesForLane(lane: sample, laneBands: const <Band>[]),
       isEmpty,
@@ -158,14 +191,16 @@ void main() {
     );
   });
 
-  test('主带并列时按峰高、y 中心、sample_id 依次打破平局', () {
+  test('主带并列时按峰高、迁移更靠上（较小 y/center_s）、sample_id 依次打破平局', () {
     final low = band(area: 100, peak: 90, y: 200);
     final tall = band(area: 100, peak: 100, y: 100);
     expect(mainBandIndex(<Band>[low, tall]), 1); // peak height wins
 
     final upper = band(area: 100, peak: 100, y: 100);
     final lower = band(area: 100, peak: 100, y: 200);
-    expect(mainBandIndex(<Band>[upper, lower]), 1); // lower y center wins
+    // Third level: smaller center_s_px / smaller migration-axis y wins.
+    expect(mainBandIndex(<Band>[lower, upper]), 1);
+    expect(mainBandIndex(<Band>[upper, lower]), 0);
 
     expect(
       compareMainBandCandidates(
@@ -177,6 +212,17 @@ void main() {
       greaterThan(0), // A ranks ahead of B on sample-id dictionary order
     );
     expect(mainBandIndex(<Band>[band(area: 10), band(area: 20)]), 1);
+    expect(
+      mainBandIndex(<Band>[
+        band(area: null, quantStatus: QuantStatus.invalid),
+        band(area: 20),
+      ]),
+      1,
+    );
     expect(mainBandIndex(const <Band>[]), isNull);
+    expect(
+      mainBandIndex(<Band>[band(area: null, quantStatus: QuantStatus.invalid)]),
+      isNull,
+    );
   });
 }

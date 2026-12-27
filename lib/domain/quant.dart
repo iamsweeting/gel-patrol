@@ -118,10 +118,12 @@ double laneBackgroundAt(
 
 /// The fixed `area_au` definition:
 ///
-/// `Σ over band pixels of max(0, I(x,y) - B_lane(y))`
+/// `max(0, Σ over band pixels of (I(x,y) - B_lane(y)))`
 ///
-/// The clamp is per-pixel. `laneRight` and `bandBottom` are exclusive.
-/// [image] is already 8-bit and polarity-normalized.
+/// The clamp is applied once after the whole sum. Negative deviations
+/// therefore offset positive signal; the returned area is never negative.
+/// `laneRight` and `bandBottom` are exclusive. [image] is already 8-bit and
+/// polarity-normalized.
 double areaAu({
   required Gray8Image image,
   required int laneLeft,
@@ -155,11 +157,10 @@ double areaAu({
       backgroundWindowPx: backgroundWindowPx,
     );
     for (var x = laneLeft; x < laneRight; x++) {
-      final corrected = image.rows[y][x] - background;
-      if (corrected > 0) total += corrected;
+      total += image.rows[y][x] - background;
     }
   }
-  return total;
+  return total > 0 ? total : 0;
 }
 
 /// Relative percentages for one sample lane. Marker/empty lanes return null
@@ -172,11 +173,17 @@ List<double?> relativePercentagesForLane({
   if (lane.role != LaneRole.sample) {
     return List<double?>.filled(laneBands.length, null);
   }
-  final total = laneBands.fold<double>(0, (sum, band) => sum + band.areaAu);
+  final total = laneBands.fold<double>(
+    0,
+    (sum, band) => sum + (band.areaAu ?? 0),
+  );
   if (laneBands.isEmpty || total <= 0) {
     return List<double?>.filled(laneBands.length, null);
   }
-  return <double?>[for (final band in laneBands) band.areaAu / total * 100.0];
+  return <double?>[
+    for (final band in laneBands)
+      band.areaAu == null ? null : band.areaAu! / total * 100.0,
+  ];
 }
 
 /// Recomputes `relativePercent` for every band from its lane's full set.
@@ -219,12 +226,16 @@ int compareMainBandCandidates(
   String? sampleIdA,
   String? sampleIdB,
 }) {
-  final area = b.areaAu.compareTo(a.areaAu);
+  final aArea = a.areaAu;
+  final bArea = b.areaAu;
+  if (aArea == null && bArea != null) return 1;
+  if (aArea != null && bArea == null) return -1;
+  final area = aArea == null || bArea == null ? 0 : bArea.compareTo(aArea);
   if (area != 0) return area;
   final height = b.peakHeight.compareTo(a.peakHeight);
   if (height != 0) return height;
-  final lower = b.yCenter.compareTo(a.yCenter);
-  if (lower != 0) return lower;
+  final upper = a.yCenter.compareTo(b.yCenter);
+  if (upper != 0) return upper;
   final id = (sampleIdA ?? '').compareTo(sampleIdB ?? '');
   if (id != 0) return id;
   return 0;
@@ -233,8 +244,13 @@ int compareMainBandCandidates(
 /// Zero-based index of the main band among [laneBands], or null for no bands.
 int? mainBandIndex(List<Band> laneBands, {String? sampleId}) {
   if (laneBands.isEmpty) return null;
-  var best = 0;
-  for (var i = 1; i < laneBands.length; i++) {
+  int? best;
+  for (var i = 0; i < laneBands.length; i++) {
+    if (laneBands[i].areaAu == null) continue;
+    if (best == null) {
+      best = i;
+      continue;
+    }
     final cmp = compareMainBandCandidates(
       laneBands[i],
       laneBands[best],
