@@ -84,6 +84,8 @@ class FileNaming {
   );
   static final RegExp _batchPattern = RegExp(r'^\d{8}_[A-Za-z0-9]{1,8}$');
   static final RegExp _stampPattern = RegExp(r'^\d{8}_\d{6}$');
+  static final RegExp laneIdPattern = RegExp(r'^L[0-9]{2,}$');
+  static final RegExp bandIdPattern = RegExp(r'^L[0-9]{2,}_B[0-9]{2,}$');
 
   /// Replaces underscores and every other disallowed run with one `-`, trims
   /// leading / trailing `-`, preserves case, and rejects an empty result.
@@ -105,6 +107,38 @@ class FileNaming {
   static String _two(int value) => value.toString().padLeft(2, '0');
 
   static String _four(int value) => value.toString().padLeft(4, '0');
+
+  /// Stable lane ID for one revision: `L` + at least two digits, derived from
+  /// the final left-to-right 1-based lane index. No random/time component.
+  static String laneId(int laneIndex) {
+    if (laneIndex < 1) {
+      throw ArgumentError.value(laneIndex, 'laneIndex', 'must be >= 1');
+    }
+    return 'L${laneIndex.toString().padLeft(2, '0')}';
+  }
+
+  /// Stable band ID for one revision: `<lane_id>_B<at least two digits>`.
+  /// [bandOrdinal] is the 1-based top-to-bottom order within that lane.
+  static String bandId({
+    required int laneIndex,
+    required int bandOrdinal,
+  }) => bandIdForLane(
+    laneId: laneId(laneIndex),
+    bandOrdinal: bandOrdinal,
+  );
+
+  static String bandIdForLane({
+    required String laneId,
+    required int bandOrdinal,
+  }) {
+    if (!laneIdPattern.hasMatch(laneId)) {
+      throw ArgumentError.value(laneId, 'laneId', 'expected ^L[0-9]{2,}\$');
+    }
+    if (bandOrdinal < 1) {
+      throw ArgumentError.value(bandOrdinal, 'bandOrdinal', 'must be >= 1');
+    }
+    return '${laneId}_B${bandOrdinal.toString().padLeft(2, '0')}';
+  }
 
   /// Formats the local wall-clock fields as `yyyyMMdd_HHmmss`.
   static String timestamp(DateTime value) {

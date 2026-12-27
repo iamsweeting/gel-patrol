@@ -244,14 +244,17 @@ class ResultWriter {
       double? rfStart;
       double? rfEnd;
       for (final band in laneBands) {
-        if (!band.rf.isFinite) continue;
-        rfStart = rfStart == null || band.rf < rfStart ? band.rf : rfStart;
-        rfEnd = rfEnd == null || band.rf > rfEnd ? band.rf : rfEnd;
+        final rf = band.rf;
+        if (rf == null || !rf.isFinite) continue;
+        if (band.rfStatus != RfStatus.valid &&
+            band.rfStatus != RfStatus.provisional) {
+          continue;
+        }
+        rfStart = rfStart == null || rf < rfStart ? rf : rfStart;
+        rfEnd = rfEnd == null || rf > rfEnd ? rf : rfEnd;
       }
       final mainSize = mainBand?.sizeValue;
-      final mainBandId = mainBand == null
-          ? ''
-          : '${lane.laneId}_B${(mainIndex! + 1).toString().padLeft(2, '0')}';
+      final mainBandId = mainBand?.bandId ?? lane.mainBandId ?? '';
       rows.add(<String>[
         run.analysisId,
         run.revision.toString(),

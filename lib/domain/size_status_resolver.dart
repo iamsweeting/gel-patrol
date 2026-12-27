@@ -59,7 +59,7 @@ class SizeStatusResolver {
   /// `rf.extrapolation_margin` in config/algorithm.yaml.
   static SizeStatusDecision resolveSizeStatusDetailed({
     required bool isMarker,
-    required double rf,
+    required double? rf,
     required double? sizeValue,
     required CalibrationCurve? curve,
     required FrontSource frontSource,
@@ -70,7 +70,7 @@ class SizeStatusResolver {
     if (isMarker) {
       return SizeStatusDecision(SizeStatus.markerAssigned, const <String>[]);
     }
-    if (!rf.isFinite || rf < 0 || rf > 1) {
+    if (rf == null || !rf.isFinite || rf < 0 || rf > 1) {
       return SizeStatusDecision(SizeStatus.notCalculable, const <String>[
         reasonRfInvalid,
       ]);
@@ -122,7 +122,7 @@ class SizeStatusResolver {
 
   static SizeStatus resolveSizeStatus({
     required bool isMarker,
-    required double rf,
+    required double? rf,
     required double? sizeValue,
     required CalibrationCurve? curve,
     required FrontSource frontSource,

@@ -1,3 +1,7 @@
+import 'dart:math' as math;
+
+import '../naming.dart';
+
 /// Final lane roles. `empty` exists for early detection output only; an
 /// empty lane cannot carry a sample id and is not written as a final lane.
 enum LaneRole { marker, sample, empty }
@@ -10,6 +14,95 @@ enum SampleIdStatus { assigned, unassigned, notApplicable }
 
 /// Source of the Rf denominator position for a lane.
 enum FrontSource { auto, manual, provisionalBottom, manualProvisional, none }
+
+enum OriginSource { auto, manual, none }
+
+extension OriginSourceInfo on OriginSource {
+  String get wireName => switch (this) {
+    OriginSource.auto => 'auto',
+    OriginSource.manual => 'manual',
+    OriginSource.none => 'none',
+  };
+}
+
+enum RfStatus { valid, provisional, beforeOrigin, beyondFront, notCalculable }
+
+extension RfStatusInfo on RfStatus {
+  String get wireName => switch (this) {
+    RfStatus.valid => 'valid',
+    RfStatus.provisional => 'provisional',
+    RfStatus.beforeOrigin => 'before_origin',
+    RfStatus.beyondFront => 'beyond_front',
+    RfStatus.notCalculable => 'not_calculable',
+  };
+}
+
+RfStatus rfStatusFromWire(String value) => switch (value) {
+  'valid' => RfStatus.valid,
+  'provisional' => RfStatus.provisional,
+  'before_origin' => RfStatus.beforeOrigin,
+  'beyond_front' => RfStatus.beyondFront,
+  'not_calculable' => RfStatus.notCalculable,
+  _ => throw FormatException('Unknown rf_status: $value'),
+};
+
+/// Validates and freezes a polyline in rectified pixel coordinates.
+/// Consecutive y values must be nondecreasing, as required for a migration
+/// centerline from top to bottom.
+List<List<double>> normalizeCenterline(List<List<double>> points) {
+  if (points.length < 2) {
+    throw ArgumentError('centerlinePx must contain at least two points');
+  }
+  final out = <List<double>>[];
+  double? previousY;
+  for (final point in points) {
+    if (point.length != 2) {
+      throw ArgumentError('centerline point must be [x_px, y_px]');
+    }
+    final x = point[0];
+    final y = point[1];
+    if (!x.isFinite || !y.isFinite || y < 0) {
+      throw ArgumentError('centerline point must be finite and y >= 0');
+    }
+    if (previousY != null && y < previousY) {
+      throw ArgumentError('centerline y must be nondecreasing');
+    }
+    previousY = y;
+    out.add(List<double>.unmodifiable(<double>[x, y]));
+  }
+  return List<List<double>>.unmodifiable(out);
+}
+
+/// Cumulative Euclidean arc length at every centerline vertex; index 0 is 0.
+List<double> cumulativeArcLengths(List<List<double>> points) {
+  final cumulative = <double>[0.0];
+  for (var i = 1; i < points.length; i++) {
+    final dx = points[i][0] - points[i - 1][0];
+    final dy = points[i][1] - points[i - 1][1];
+    cumulative.add(cumulative.last + math.sqrt(dx * dx + dy * dy));
+  }
+  return List<double>.unmodifiable(cumulative);
+}
+
+List<List<double>> _defaultCenterline({
+  required double xCenter,
+  required double? topRefY,
+  required double? dyeFrontY,
+}) {
+  if (topRefY != null &&
+      dyeFrontY != null &&
+      topRefY >= 0 &&
+      dyeFrontY > topRefY) {
+    return normalizeCenterline(<List<double>>[
+      <double>[xCenter, topRefY],
+      <double>[xCenter, dyeFrontY],
+    ]);
+  }
+  return normalizeCenterline(<List<double>>[
+    <double>[xCenter, 0],
+    <double>[xCenter, 1],
+  ]);
+}
 
 extension FrontSourceInfo on FrontSource {
   String get wireName => switch (this) {
@@ -98,6 +191,8 @@ class Lane {
     this.frontSource = FrontSource.auto,
     this.topRefY,
     this.dyeFrontY,
+    List<List<double>>? centerlinePx,
+    Object? mainBandId = _unset,
     List<String> statusReasons = const <String>[],
   }) : sampleIdSource =
            sampleIdSource ??
@@ -111,6 +206,17 @@ class Lane {
                      ? SampleIdStatus.unassigned
                      : SampleIdStatus.assigned)
                : SampleIdStatus.notApplicable),
+       centerlinePx = normalizeCenterline(
+         centerlinePx ??
+             _defaultCenterline(
+               xCenter: xCenter,
+               topRefY: topRefY,
+               dyeFrontY: dyeFrontY,
+             ),
+       ),
+       mainBandId = identical(mainBandId, _unset)
+           ? null
+           : mainBandId as String?,
        statusReasons = List<String>.unmodifiable(statusReasons) {
     if (index < 1) {
       throw ArgumentError.value(index, 'index', 'must be 1-based');
@@ -120,6 +226,11 @@ class Lane {
     }
     if (bandCount < 0) {
       throw ArgumentError.value(bandCount, 'bandCount', 'must be >= 0');
+    }
+    for (final point in this.centerlinePx) {
+      if (point[0] < xLeft || point[0] > xRight) {
+        throw ArgumentError('centerline x must lie inside the lane ROI');
+      }
     }
     _validateBinding();
   }
@@ -136,6 +247,8 @@ class Lane {
   final FrontSource frontSource;
   final double? topRefY;
   final double? dyeFrontY;
+  final List<List<double>> centerlinePx;
+  final String? mainBandId;
 
   /// Extra reason codes such as `id_conflict`; never used as a status source.
   final List<String> statusReasons;
@@ -175,14 +288,61 @@ class Lane {
       role == LaneRole.sample && sampleIdStatus == SampleIdStatus.assigned;
 
   /// Presentation-level lane identifier derived from the final 1-based index.
-  String get laneId => 'L${index.toString().padLeft(2, '0')}';
+  String get laneId => FileNaming.laneId(index);
+
+  OriginSource get originSource =>
+      topRefY == null ? OriginSource.none : OriginSource.auto;
+
+  String get originSourceWire => originSource.wireName;
+
+  List<double> get _cumulativeArc => cumulativeArcLengths(centerlinePx);
+
+  double get totalArcLengthPx => _cumulativeArc.last;
+
+  /// Cumulative arc length at the point of the centerline with pixel y
+  /// [yPx]. The straight vertical implementation used by the processors has
+  /// s = y - centerline.first.y; this interpolation also supports an audited
+  /// polyline without inventing a curve.
+  double arcLengthAtY(double yPx) {
+    final cumulative = _cumulativeArc;
+    if (yPx <= centerlinePx.first[1]) return 0;
+    for (var i = 1; i < centerlinePx.length; i++) {
+      final y0 = centerlinePx[i - 1][1];
+      final y1 = centerlinePx[i][1];
+      if (yPx <= y1) {
+        final dy = y1 - y0;
+        if (dy <= 0) return cumulative[i];
+        final t = (yPx - y0) / dy;
+        return cumulative[i - 1] + t * (cumulative[i] - cumulative[i - 1]);
+      }
+    }
+    return cumulative.last;
+  }
+
+  double? get originSPx {
+    final y = topRefY;
+    return y == null ? null : arcLengthAtY(y);
+  }
+
+  double? get frontSPx {
+    final y = dyeFrontY;
+    if (frontSource == FrontSource.none || y == null) return null;
+    return arcLengthAtY(y);
+  }
+
+  RfStatus get rfStatus {
+    final origin = originSPx;
+    final front = frontSPx;
+    if (origin == null || front == null || front <= origin) {
+      return RfStatus.notCalculable;
+    }
+    if (frontSource.isProvisional) return RfStatus.provisional;
+    if (frontSource.isConfirmed) return RfStatus.valid;
+    return RfStatus.notCalculable;
+  }
 
   /// Lane-level Rf reference status used by DATA CSV projection.
-  String get rfStatusWire {
-    if (frontSource.isProvisional) return 'provisional';
-    if (frontSource.isConfirmed) return 'valid';
-    return 'not_calculable';
-  }
+  String get rfStatusWire => rfStatus.wireName;
 
   Lane copyWith({
     int? index,
@@ -197,6 +357,8 @@ class Lane {
     FrontSource? frontSource,
     Object? topRefY = _unset,
     Object? dyeFrontY = _unset,
+    List<List<double>>? centerlinePx,
+    Object? mainBandId = _unset,
     List<String>? statusReasons,
   }) {
     return Lane(
@@ -216,11 +378,16 @@ class Lane {
       dyeFrontY: identical(dyeFrontY, _unset)
           ? this.dyeFrontY
           : dyeFrontY as double?,
+      centerlinePx: centerlinePx ?? this.centerlinePx,
+      mainBandId: identical(mainBandId, _unset)
+          ? this.mainBandId
+          : mainBandId as String?,
       statusReasons: statusReasons ?? this.statusReasons,
     );
   }
 
   Map<String, Object?> toJson() => <String, Object?>{
+    'lane_id': laneId,
     'index': index,
     'x_left_px': xLeft,
     'x_right_px': xRight,
@@ -230,6 +397,12 @@ class Lane {
     'sample_id_source': sampleIdSourceWire(sampleIdSource),
     'sample_id_status': sampleIdStatusWire(sampleIdStatus),
     'front_source': frontSource.wireName,
+    'origin_s_px': originSPx,
+    'front_s_px': frontSPx,
+    'origin_source': originSourceWire,
+    'rf_status': rfStatus.wireName,
+    'centerline_px': centerlinePx,
+    'main_band_id': mainBandId,
     'top_ref_y_px': topRefY,
     'dye_front_y_px': dyeFrontY,
     'band_count': bandCount,
@@ -249,6 +422,14 @@ class Lane {
     frontSource: frontSourceFromWire(
       (json['front_source'] as String?) ?? 'auto',
     ),
+    centerlinePx: ((json['centerline_px'] as List<Object?>?)
+            ?.map(
+              (point) => (point as List<Object?>)
+                  .map((value) => (value as num).toDouble())
+                  .toList(growable: false),
+            )
+            .toList(growable: false)),
+    mainBandId: json['main_band_id'] as String?,
     topRefY: (json['top_ref_y_px'] as num?)?.toDouble(),
     dyeFrontY: (json['dye_front_y_px'] as num?)?.toDouble(),
     statusReasons:

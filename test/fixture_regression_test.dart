@@ -11,6 +11,7 @@ import 'package:gel_patrol/domain/models/analysis_run.dart';
 import 'package:gel_patrol/domain/models/band.dart';
 import 'package:gel_patrol/domain/models/calibration.dart';
 import 'package:gel_patrol/domain/models/lane.dart';
+import 'package:gel_patrol/domain/naming.dart';
 import 'package:gel_patrol/domain/params.dart';
 import 'package:gel_patrol/processor/result_writer.dart';
 import 'package:path/path.dart' as p;
@@ -64,9 +65,11 @@ void main() {
     CalibrationCurve laneCurve(int laneIndex) {
       final points = <CalibrationPoint>[
         for (final band in run.bandsForLane(laneIndex))
-          if (band.markerKnownSize != null && band.markerKnownSize! > 0)
+          if (band.markerKnownSize != null &&
+              band.markerKnownSize! > 0 &&
+              band.rf != null)
             CalibrationPoint(
-              rf: band.rf,
+              rf: band.rf!,
               sizeValue: band.markerKnownSize!,
               laneIndex: laneIndex,
             ),
@@ -461,6 +464,163 @@ void main() {
         if (row[mainSizeUnitColumn].isNotEmpty) {
           expect(row[mainSizeUnitColumn], expectedUnit, reason: name);
         }
+      }
+    }
+  });
+
+  test('P5-2b1 五图：弧长 s 字段、rf_status 全 provisional（无 valid）与 ID 外键链完整', () {
+    const expectedArc = <String, double>{
+      l01: 1342.0,
+      l02: 710.0,
+      l03: 1042.0,
+      l04: 299.0,
+      l05: 1409.0,
+    };
+    for (final name in allFixtureRawNames) {
+      final run = runs[name]!;
+      final json = run.toJson();
+      final jsonLanes = (json['lanes'] as List<Object?>)
+          .cast<Map<String, Object?>>();
+      final jsonBands = (json['bands'] as List<Object?>)
+          .cast<Map<String, Object?>>();
+      final laneIds = <String>{};
+      for (var i = 0; i < run.lanes.length; i++) {
+        final lane = run.lanes[i];
+        final laneJson = jsonLanes[i];
+        expect(lane.laneId, FileNaming.laneId(lane.index), reason: name);
+        expect(laneIds.add(lane.laneId), isTrue, reason: name);
+        expect(laneJson['lane_id'], lane.laneId, reason: name);
+        expect(laneJson['origin_s_px'], lane.originSPx, reason: name);
+        expect(laneJson['front_s_px'], lane.frontSPx, reason: name);
+        expect(laneJson['origin_source'], 'auto', reason: name);
+        expect(laneJson['front_source'], 'provisional_bottom', reason: name);
+        expect(laneJson['rf_status'], 'provisional', reason: name);
+        expect(lane.originSPx, closeTo(0, 1e-12), reason: name);
+        expect(
+          lane.frontSPx,
+          closeTo(expectedArc[name]!, 1e-12),
+          reason: name,
+        );
+        expect(lane.totalArcLengthPx, closeTo(expectedArc[name]!, 1e-12));
+        final centerline = lane.centerlinePx;
+        expect(centerline.length, greaterThanOrEqualTo(2), reason: name);
+        expect(laneJson['centerline_px'], centerline, reason: name);
+        for (final point in centerline) {
+          expect(point[0], inInclusiveRange(lane.xLeft, lane.xRight));
+        }
+        for (var k = 1; k < centerline.length; k++) {
+          expect(
+            centerline[k][1],
+            greaterThanOrEqualTo(centerline[k - 1][1]),
+            reason: name,
+          );
+        }
+        final cumulative = cumulativeArcLengths(centerline);
+        expect(lane.totalArcLengthPx, closeTo(cumulative.last, 1e-12));
+        expect(
+          lane.originSPx,
+          closeTo(lane.arcLengthAtY(lane.topRefY!), 1e-12),
+        );
+        expect(
+          lane.frontSPx,
+          closeTo(lane.arcLengthAtY(lane.dyeFrontY!), 1e-12),
+        );
+        expect(lane.rfStatus, RfStatus.provisional, reason: name);
+      }
+
+      final bandIds = <String>{};
+      for (var i = 0; i < run.bands.length; i++) {
+        final band = run.bands[i];
+        final bandJson = jsonBands[i];
+        final lane = run.lanes.firstWhere(
+          (candidate) => candidate.index == band.laneIndex,
+        );
+        expect(bandIds.add(band.bandId), isTrue, reason: name);
+        expect(FileNaming.bandIdPattern.hasMatch(band.bandId), isTrue);
+        expect(band.laneId, lane.laneId, reason: name);
+        expect(band.bandId, startsWith('${lane.laneId}_B'), reason: name);
+        expect(bandJson['band_id'], band.bandId, reason: name);
+        expect(bandJson['lane_id'], lane.laneId, reason: name);
+        expect(band.rfStatus, RfStatus.provisional, reason: name);
+        expect(band.rf, isNotNull, reason: name);
+        expect(
+          band.centerSPx,
+          closeTo(lane.arcLengthAtY(band.yCenter), 1e-12),
+          reason: name,
+        );
+        expect(
+          band.migrationDistancePx,
+          closeTo(band.centerSPx - lane.originSPx!, 1e-12),
+          reason: name,
+        );
+        expect(
+          band.rf,
+          closeTo(
+            (band.centerSPx - lane.originSPx!) /
+                (lane.frontSPx! - lane.originSPx!),
+            1e-12,
+          ),
+          reason: name,
+        );
+        expect(band.integrationStartSPx, lessThan(band.integrationEndSPx));
+        expect(
+          band.integrationEndSPx,
+          lessThanOrEqualTo(lane.totalArcLengthPx),
+          reason: name,
+        );
+        expect(bandJson['center_s_px'], band.centerSPx, reason: name);
+        expect(
+          bandJson['migration_distance_px'],
+          band.migrationDistancePx,
+          reason: name,
+        );
+        expect(bandJson['rf_status'], 'provisional', reason: name);
+        expect(
+          bandJson['integration_start_s_px'],
+          band.integrationStartSPx,
+          reason: name,
+        );
+        expect(
+          bandJson['integration_end_s_px'],
+          band.integrationEndSPx,
+          reason: name,
+        );
+      }
+
+      for (final lane in run.lanes) {
+        final laneBands = run.bandsForLane(lane.index);
+        if (lane.role == LaneRole.sample) {
+          final mainIndex = run.mainBandIndexByLane[lane.index];
+          expect(mainIndex, isNotNull, reason: name);
+          expect(
+            lane.mainBandId,
+            laneBands[mainIndex!].bandId,
+            reason: name,
+          );
+        } else {
+          expect(lane.mainBandId, isNull, reason: name);
+        }
+      }
+
+      final calibration = run.calibration;
+      if (name == l04) {
+        expect(calibration, isNull);
+        expect(json['calibration'], isNull);
+      } else {
+        expect(calibration, isNotNull, reason: name);
+        final markerLaneIds = <String>[
+          for (final lane in run.lanes)
+            if (lane.role == LaneRole.marker) lane.laneId,
+        ];
+        expect(calibration!.markerLaneIds, markerLaneIds, reason: name);
+        expect(
+          (json['calibration'] as Map<String, Object?>)['marker_lane_ids'],
+          markerLaneIds,
+          reason: name,
+        );
+        expect(calibration.fitStatus, FitStatus.valid, reason: name);
+        expect(calibration.a, greaterThan(0), reason: name);
+        expect(calibration.b, lessThan(0), reason: name);
       }
     }
   });

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'band.dart' show normalizeSizeUnit;
+import '../naming.dart';
 
 enum FitStatus { valid, rejected }
 
@@ -17,6 +18,13 @@ FitStatus fitStatusFromWire(String value) => switch (value) {
 /// Root `status_reasons` code when a fitted slope violates the required
 /// negative-slope rule (v0.4 5.8 + requirement specification error table).
 const String kReasonCurveNonMonotonic = 'CURVE_NON_MONOTONIC';
+
+/// Migration warning code attached to a curve read from pre-P5-2a DATA where
+/// `a` was the slope and `b` the intercept.
+const String kCalibrationLegacyAbSwapped = 'CALIBRATION_LEGACY_AB_SWAPPED';
+const String kCalibrationLegacyAbSwappedMessage =
+    'CalibrationCurve migration: pre-P5-2a a/b semantics detected; '
+    'swapped a and b on read';
 
 /// Reason codes a processor must add to the run's `status_reasons` for a
 /// non-negative calibrated slope, even though the curve is already marked
@@ -58,7 +66,11 @@ class CalibrationCurve {
     required this.rfMin,
     required this.rfMax,
     FitStatus fitStatus = FitStatus.valid,
+    List<String> markerLaneIds = const <String>[],
+    List<String> migrationWarnings = const <String>[],
   }) : unit = normalizeSizeUnit(unit),
+       markerLaneIds = List<String>.unmodifiable(markerLaneIds),
+       migrationWarnings = List<String>.unmodifiable(migrationWarnings),
        fitStatus = (fitStatus == FitStatus.valid && !(b < 0))
            ? FitStatus.rejected
            : fitStatus {
@@ -80,12 +92,20 @@ class CalibrationCurve {
   final double rfMin;
   final double rfMax;
   final FitStatus fitStatus;
+  final List<String> markerLaneIds;
+
+  /// Transient read-side audit; never serialized into `calibration{}`.
+  final List<String> migrationWarnings;
 
   double sizeAt(double rf) => math.pow(10, a + b * rf).toDouble();
 
   bool isExtrapolated(double rf) => rf < rfMin || rf > rfMax;
 
-  CalibrationCurve copyWith({FitStatus? fitStatus}) => CalibrationCurve(
+  CalibrationCurve copyWith({
+    FitStatus? fitStatus,
+    List<String>? markerLaneIds,
+    List<String>? migrationWarnings,
+  }) => CalibrationCurve(
     a: a,
     b: b,
     r2: r2,
@@ -94,6 +114,8 @@ class CalibrationCurve {
     rfMin: rfMin,
     rfMax: rfMax,
     fitStatus: fitStatus ?? this.fitStatus,
+    markerLaneIds: markerLaneIds ?? this.markerLaneIds,
+    migrationWarnings: migrationWarnings ?? this.migrationWarnings,
   );
 
   /// Ordinary least-squares fit. Returns null below two usable markers, for
@@ -144,6 +166,10 @@ class CalibrationCurve {
       if (x < rfMin) rfMin = x;
       if (x > rfMax) rfMax = x;
     }
+    final markerLanes = <int>{
+      for (final point in points)
+        if (point.laneIndex != null) point.laneIndex!,
+    }.toList()..sort();
     return CalibrationCurve(
       a: intercept,
       b: slope,
@@ -153,6 +179,10 @@ class CalibrationCurve {
       rfMin: rfMin,
       rfMax: rfMax,
       fitStatus: slope < 0 ? FitStatus.valid : FitStatus.rejected,
+      markerLaneIds: <String>[
+        for (final laneIndex in markerLanes)
+          FileNaming.laneId(laneIndex),
+      ],
     );
   }
 
@@ -165,12 +195,18 @@ class CalibrationCurve {
     'rf_min': rfMin,
     'rf_max': rfMax,
     'fit_status': fitStatus.wireName,
+    'marker_lane_ids': markerLaneIds,
   };
 
-  factory CalibrationCurve.fromJson(Map<String, Object?> json) =>
-      CalibrationCurve(
-        a: (json['a'] as num).toDouble(),
-        b: (json['b'] as num).toDouble(),
+  factory CalibrationCurve.fromJson(Map<String, Object?> json) {
+    final rawA = (json['a'] as num).toDouble();
+    final rawB = (json['b'] as num).toDouble();
+    // P5-2a以前：a=斜率（负）、b=截距（正）。交换后再交给构造器，因此
+    // 新语义的 b<0 归一逻辑不会把旧有效曲线静默降成 rejected。
+    final isLegacy = rawA < 0 && rawB > 0;
+    return CalibrationCurve(
+        a: isLegacy ? rawB : rawA,
+        b: isLegacy ? rawA : rawB,
         r2: (json['r2'] as num).toDouble(),
         nPoints: json['n_points'] as int,
         unit: json['unit'] as String,
@@ -179,5 +215,12 @@ class CalibrationCurve {
         fitStatus: fitStatusFromWire(
           (json['fit_status'] as String?) ?? 'valid',
         ),
+        markerLaneIds:
+            ((json['marker_lane_ids'] as List<Object?>?) ?? const <Object?>[])
+                .cast<String>(),
+        migrationWarnings: isLegacy
+            ? const <String>[kCalibrationLegacyAbSwapped]
+            : const <String>[],
       );
+  }
 }

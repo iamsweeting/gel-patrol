@@ -109,9 +109,14 @@ class ManifestProjector {
     double? rfStart;
     double? rfEnd;
     for (final band in laneBands) {
-      if (!band.rf.isFinite) continue;
-      rfStart = rfStart == null || band.rf < rfStart ? band.rf : rfStart;
-      rfEnd = rfEnd == null || band.rf > rfEnd ? band.rf : rfEnd;
+      final rf = band.rf;
+      if (rf == null || !rf.isFinite) continue;
+      if (band.rfStatus != RfStatus.valid &&
+          band.rfStatus != RfStatus.provisional) {
+        continue;
+      }
+      rfStart = rfStart == null || rf < rfStart ? rf : rfStart;
+      rfEnd = rfEnd == null || rf > rfEnd ? rf : rfEnd;
     }
     final mainSize = mainBand?.sizeValue;
     final sizeStatus = mainBand?.sizeStatus ?? SizeStatus.notApplicable;

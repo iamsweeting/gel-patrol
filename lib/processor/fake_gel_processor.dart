@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import '../domain/models/analysis_run.dart';
+import '../domain/arc_projection.dart';
 import '../domain/models/band.dart';
 import '../domain/models/calibration.dart';
 import '../domain/models/gel_image.dart';
@@ -107,18 +108,28 @@ class FakeGelProcessor implements GelProcessor {
       final sampleId = role == LaneRole.sample
           ? assignment.sampleIds[i + 1]
           : null;
+      final xCenter = (fixtureLane['x_center_px'] as num).toDouble();
       lanes.add(
         Lane(
           index: i + 1,
           xLeft: (fixtureLane['x_left_px'] as num).toDouble(),
           xRight: (fixtureLane['x_right_px'] as num).toDouble(),
-          xCenter: (fixtureLane['x_center_px'] as num).toDouble(),
+          xCenter: xCenter,
           role: role,
           sampleId: sampleId,
           bandCount: role == LaneRole.empty ? 0 : fixtureBands.length,
           frontSource: frontSource,
           topRefY: topRefY,
           dyeFrontY: dyeFrontY,
+          centerlinePx:
+              topRefY != null &&
+                  dyeFrontY != null &&
+                  dyeFrontY >= topRefY
+              ? <List<double>>[
+                  <double>[xCenter, topRefY],
+                  <double>[xCenter, dyeFrontY],
+                ]
+              : null,
         ),
       );
     }
@@ -205,20 +216,23 @@ class FakeGelProcessor implements GelProcessor {
     var lanes = await detectLanes(gel, assignment);
     lanes = SampleIdAssigner.assignMissing(batchId: meta.batch, lanes: lanes);
 
-    final detected = <Band>[];
+    var detected = <Band>[];
     for (final lane in lanes) {
       detected.addAll(await detectBands(gel, lane, params));
     }
+    detected = assignStableBandIds(detected, lanes);
+    detected = projectBandsArc(detected, lanes);
 
     final markerPoints = <CalibrationPoint>[];
     for (final band in detected) {
       final lane = lanes.firstWhere((lane) => lane.index == band.laneIndex);
       if (lane.role == LaneRole.marker &&
           band.markerKnownSize != null &&
-          band.markerKnownSize! > 0) {
+          band.markerKnownSize! > 0 &&
+          band.rf != null) {
         markerPoints.add(
           CalibrationPoint(
-            rf: band.rf,
+            rf: band.rf!,
             sizeValue: band.markerKnownSize!,
             laneIndex: lane.index,
           ),
@@ -233,9 +247,16 @@ class FakeGelProcessor implements GelProcessor {
         fittedCurve != null &&
         fittedCurve.fitStatus == FitStatus.valid &&
         fittedCurve.r2 >= params.r2Threshold;
-    final curve = fittedCurve == null || fitValid
-        ? fittedCurve
-        : fittedCurve.copyWith(fitStatus: FitStatus.rejected);
+    final markerLaneIds = <String>[
+      for (final lane in lanes)
+        if (lane.role == LaneRole.marker) lane.laneId,
+    ];
+    final curve = fittedCurve == null
+        ? null
+        : (fitValid
+                  ? fittedCurve
+                  : fittedCurve.copyWith(fitStatus: FitStatus.rejected))
+              .copyWith(markerLaneIds: markerLaneIds);
     final rfBasisProvisional = lanes.any(
       (lane) => lane.role == LaneRole.marker && lane.frontSource.isProvisional,
     );
@@ -262,12 +283,13 @@ class FakeGelProcessor implements GelProcessor {
       if (lane.role == LaneRole.empty) continue;
       final belowLoq = band.quantStatus == QuantStatus.belowLoq;
       final saturated = band.quantStatus == QuantStatus.saturated;
-      final candidateSize = band.rf >= 0 && band.rf <= 1 && fitValid
-          ? curve?.sizeAt(band.rf)
+      final rf = band.rf;
+      final candidateSize = rf != null && rf >= 0 && rf <= 1 && fitValid
+          ? curve?.sizeAt(rf)
           : null;
       final decision = SizeStatusResolver.resolveSizeStatusDetailed(
         isMarker: false,
-        rf: band.rf,
+        rf: rf,
         sizeValue: candidateSize,
         curve: curve,
         frontSource: lane.frontSource,
@@ -305,19 +327,29 @@ class FakeGelProcessor implements GelProcessor {
     bands = assignRelativePercentages(lanes: lanes, bands: bands);
 
     final mainBandIndexes = <int, int?>{};
+    final mainBandIds = <int, String?>{};
     for (final lane in lanes) {
       final laneBands = bands
           .where((band) => band.laneIndex == lane.index)
           .toList();
       if (lane.role == LaneRole.sample) {
-        mainBandIndexes[lane.index] = mainBandIndex(
+        final index = mainBandIndex(
           laneBands,
           sampleId: lane.sampleId,
         );
+        mainBandIndexes[lane.index] = index;
+        mainBandIds[lane.index] = index == null
+            ? null
+            : laneBands[index].bandId;
       } else {
         mainBandIndexes[lane.index] = null;
+        mainBandIds[lane.index] = null;
       }
     }
+    lanes = <Lane>[
+      for (final lane in lanes)
+        lane.copyWith(mainBandId: mainBandIds[lane.index]),
+    ];
 
     final laneStatuses = <LaneStatus>[];
     final reasons = <String>{};

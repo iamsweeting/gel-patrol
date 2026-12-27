@@ -144,7 +144,7 @@ void main() {
       expect(bands.length, greaterThanOrEqualTo(2));
       for (var i = 1; i < bands.length; i++) {
         expect(bands[i].yCenter, greaterThan(bands[i - 1].yCenter));
-        expect(bands[i].rf, greaterThan(bands[i - 1].rf));
+        expect(bands[i].rf, greaterThan(bands[i - 1].rf!));
       }
     }
     final low = run.bands.firstWhere(
@@ -154,7 +154,7 @@ void main() {
       (b) => b.laneIndex == 2 && b.yCenter == 390,
     );
     expect(low.rf, closeTo((270 - 100) / (500 - 100), 1e-12));
-    expect(high.rf, greaterThan(low.rf));
+    expect(high.rf, greaterThan(low.rf!));
   });
 
   test(
@@ -197,7 +197,7 @@ void main() {
     final run = await analyzeWith(appHome);
     final curve = run.calibration!;
     final outside = run.bands.firstWhere(
-      (band) => band.laneIndex == 3 && band.rf > curve.rfMax,
+      (band) => band.laneIndex == 3 && (band.rf ?? -1) > curve.rfMax,
     );
     expect(outside.rf, greaterThan(curve.rfMax));
     expect(outside.rf, lessThanOrEqualTo(1));
@@ -209,7 +209,7 @@ void main() {
     expect(outside.statusReasons, contains('rf_out_of_range'));
     expect(
       run.bands
-          .where((band) => band.laneIndex == 3 && band.rf < curve.rfMax)
+          .where((band) => band.laneIndex == 3 && (band.rf ?? 2) < curve.rfMax)
           .single
           .sizeStatus,
       SizeStatus.interpolated,
@@ -231,7 +231,7 @@ void main() {
       fixtureFilePath: fixture,
     );
     final extrapolatedBand = extrapolatedRun.bands.firstWhere(
-      (band) => band.laneIndex == 3 && band.rf > curve.rfMax,
+      (band) => band.laneIndex == 3 && (band.rf ?? -1) > curve.rfMax,
     );
     expect(extrapolatedBand.rf, closeTo(0.82, 1e-12));
     expect(extrapolatedBand.sizeStatus, SizeStatus.extrapolated);
@@ -530,7 +530,7 @@ void main() {
       expect(outsideCurve.rfMin, closeTo(0.30, 1e-12));
       expect(outsideCurve.rfMax, closeTo(0.80, 1e-12));
       final outside = outsideRun.bands.firstWhere(
-        (band) => band.laneIndex == 3 && band.rf > 0.8,
+        (band) => band.laneIndex == 3 && (band.rf ?? -1) > 0.8,
       );
       expect(outside.rf, closeTo(0.86, 1e-12));
       expect(outside.sizeStatus, SizeStatus.outOfRange);
@@ -548,7 +548,7 @@ void main() {
         fixtureFilePath: insideFixture,
       );
       final inside = insideRun.bands.firstWhere(
-        (band) => band.laneIndex == 3 && band.rf > 0.8,
+        (band) => band.laneIndex == 3 && (band.rf ?? -1) > 0.8,
       );
       expect(inside.rf, closeTo(0.82, 1e-12));
       expect(inside.sizeStatus, SizeStatus.extrapolated);

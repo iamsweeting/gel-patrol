@@ -1,3 +1,6 @@
+import '../naming.dart';
+import 'lane.dart' show RfStatus, RfStatusInfo, rfStatusFromWire;
+
 /// Size interpretation status (data spec v0.4 §5.10).
 ///
 /// `provisional` comes only from a temporary Rf reference or a provisional
@@ -82,10 +85,17 @@ QuantStatus quantStatusFromWire(String value) => switch (value) {
 class Band {
   Band({
     required this.laneIndex,
+    String? laneId,
+    String? bandId,
     required this.yTop,
     required this.yBottom,
     required this.yCenter,
-    required this.rf,
+    required double? rf,
+    double? centerSPx,
+    this.migrationDistancePx,
+    RfStatus? rfStatus,
+    double? integrationStartSPx,
+    double? integrationEndSPx,
     required this.areaAu,
     required this.peakHeight,
     required this.sizeValue,
@@ -96,7 +106,18 @@ class Band {
     this.sizeExtrapolated = false,
     this.markerKnownSize,
     List<String> statusReasons = const <String>[],
-  }) : unit = normalizeSizeUnit(unit),
+  }) : laneId = laneId ?? FileNaming.laneId(laneIndex),
+       bandId = bandId ?? FileNaming.bandId(laneIndex: laneIndex, bandOrdinal: 1),
+       // ignore: prefer_initializing_formals
+       rf = rf,
+       centerSPx = centerSPx ?? yCenter,
+       rfStatus = rfStatus ??
+           (rf == null || !rf.isFinite
+               ? RfStatus.notCalculable
+               : RfStatus.provisional),
+       integrationStartSPx = integrationStartSPx ?? yTop,
+       integrationEndSPx = integrationEndSPx ?? yBottom,
+       unit = normalizeSizeUnit(unit),
        sizeStatus = _normalizeBandSizeStatus(sizeStatus),
        statusReasons = List<String>.unmodifiable(statusReasons) {
     if (laneIndex < 1) {
@@ -112,13 +133,24 @@ class Band {
     if (yBottom < yTop) {
       throw ArgumentError('yBottom must not be less than yTop');
     }
+    final rfValue = rf;
+    if (rfValue != null && !rfValue.isFinite) {
+      throw ArgumentError('rf must be finite or null');
+    }
   }
 
   final int laneIndex;
+  final String laneId;
+  final String bandId;
   final double yTop;
   final double yBottom;
   final double yCenter;
-  final double rf;
+  final double? rf;
+  final double centerSPx;
+  final double? migrationDistancePx;
+  final RfStatus rfStatus;
+  final double integrationStartSPx;
+  final double integrationEndSPx;
 
   /// Null only when [quantStatus] is `invalid`; such a band contributes to
   /// neither its lane's area total nor the relative-percent denominator.
@@ -155,10 +187,17 @@ class Band {
 
   Band copyWith({
     int? laneIndex,
+    String? laneId,
+    String? bandId,
     double? yTop,
     double? yBottom,
     double? yCenter,
-    double? rf,
+    Object? rf = _unsetBand,
+    Object? centerSPx = _unsetBand,
+    Object? migrationDistancePx = _unsetBand,
+    RfStatus? rfStatus,
+    Object? integrationStartSPx = _unsetBand,
+    Object? integrationEndSPx = _unsetBand,
     Object? areaAu = _unsetBand,
     double? peakHeight,
     Object? sizeValue = _unsetBand,
@@ -171,10 +210,25 @@ class Band {
     List<String>? statusReasons,
   }) => Band(
     laneIndex: laneIndex ?? this.laneIndex,
+    laneId: laneId ?? this.laneId,
+    bandId: bandId ?? this.bandId,
     yTop: yTop ?? this.yTop,
     yBottom: yBottom ?? this.yBottom,
     yCenter: yCenter ?? this.yCenter,
-    rf: rf ?? this.rf,
+    rf: identical(rf, _unsetBand) ? this.rf : rf as double?,
+    centerSPx: identical(centerSPx, _unsetBand)
+        ? this.centerSPx
+        : centerSPx as double,
+    migrationDistancePx: identical(migrationDistancePx, _unsetBand)
+        ? this.migrationDistancePx
+        : migrationDistancePx as double?,
+    rfStatus: rfStatus ?? this.rfStatus,
+    integrationStartSPx: identical(integrationStartSPx, _unsetBand)
+        ? this.integrationStartSPx
+        : integrationStartSPx as double,
+    integrationEndSPx: identical(integrationEndSPx, _unsetBand)
+        ? this.integrationEndSPx
+        : integrationEndSPx as double,
     areaAu: identical(areaAu, _unsetBand) ? this.areaAu : areaAu as double?,
     peakHeight: peakHeight ?? this.peakHeight,
     sizeValue: identical(sizeValue, _unsetBand)
@@ -194,11 +248,18 @@ class Band {
   );
 
   Map<String, Object?> toJson() => <String, Object?>{
+    'band_id': bandId,
+    'lane_id': laneId,
     'lane_index': laneIndex,
     'y_top_px': yTop,
     'y_bottom_px': yBottom,
     'y_center_px': yCenter,
+    'center_s_px': centerSPx,
+    'migration_distance_px': migrationDistancePx,
     'rf': rf,
+    'rf_status': rfStatus.wireName,
+    'integration_start_s_px': integrationStartSPx,
+    'integration_end_s_px': integrationEndSPx,
     'area_au': areaAu,
     'peak_height': peakHeight,
     'size_bp': sizeBp,
@@ -246,10 +307,20 @@ class Band {
     }
     return Band(
       laneIndex: json['lane_index'] as int,
+      laneId: json['lane_id'] as String?,
+      bandId: json['band_id'] as String?,
       yTop: (json['y_top_px'] as num).toDouble(),
       yBottom: (json['y_bottom_px'] as num).toDouble(),
       yCenter: (json['y_center_px'] as num).toDouble(),
-      rf: (json['rf'] as num).toDouble(),
+      rf: (json['rf'] as num?)?.toDouble(),
+      centerSPx: (json['center_s_px'] as num?)?.toDouble(),
+      migrationDistancePx: (json['migration_distance_px'] as num?)?.toDouble(),
+      rfStatus: json['rf_status'] == null
+          ? null
+          : rfStatusFromWire(json['rf_status'] as String),
+      integrationStartSPx: (json['integration_start_s_px'] as num?)
+          ?.toDouble(),
+      integrationEndSPx: (json['integration_end_s_px'] as num?)?.toDouble(),
       areaAu: (json['area_au'] as num?)?.toDouble(),
       peakHeight: (json['peak_height'] as num).toDouble(),
       sizeValue: sizeValue,
