@@ -17,6 +17,15 @@ enum FrontSource { auto, manual, provisionalBottom, manualProvisional, none }
 
 enum OriginSource { auto, manual, none }
 
+/// The real processor currently uses the rectified top edge y=0 as the
+/// origin convention (no origin detector exists yet). Keep `origin_source=auto`
+/// because v0.4 has no `assumed` enum, but record this code on the lane and in
+/// the root warnings until a real origin detector replaces it.
+const String kOriginAssumedTopEdge = 'ORIGIN_ASSUMED_TOP_EDGE';
+const String kOriginAssumedTopEdgeMessage =
+    'origin detection is not implemented; origin_s_px is the rectified image '
+    'top edge (y=0) convention';
+
 extension OriginSourceInfo on OriginSource {
   String get wireName => switch (this) {
     OriginSource.auto => 'auto',
@@ -82,26 +91,6 @@ List<double> cumulativeArcLengths(List<List<double>> points) {
     cumulative.add(cumulative.last + math.sqrt(dx * dx + dy * dy));
   }
   return List<double>.unmodifiable(cumulative);
-}
-
-List<List<double>> _defaultCenterline({
-  required double xCenter,
-  required double? topRefY,
-  required double? dyeFrontY,
-}) {
-  if (topRefY != null &&
-      dyeFrontY != null &&
-      topRefY >= 0 &&
-      dyeFrontY > topRefY) {
-    return normalizeCenterline(<List<double>>[
-      <double>[xCenter, topRefY],
-      <double>[xCenter, dyeFrontY],
-    ]);
-  }
-  return normalizeCenterline(<List<double>>[
-    <double>[xCenter, 0],
-    <double>[xCenter, 1],
-  ]);
 }
 
 extension FrontSourceInfo on FrontSource {
@@ -191,7 +180,7 @@ class Lane {
     this.frontSource = FrontSource.auto,
     this.topRefY,
     this.dyeFrontY,
-    List<List<double>>? centerlinePx,
+    required List<List<double>> centerlinePx,
     Object? mainBandId = _unset,
     List<String> statusReasons = const <String>[],
   }) : sampleIdSource =
@@ -206,14 +195,7 @@ class Lane {
                      ? SampleIdStatus.unassigned
                      : SampleIdStatus.assigned)
                : SampleIdStatus.notApplicable),
-       centerlinePx = normalizeCenterline(
-         centerlinePx ??
-             _defaultCenterline(
-               xCenter: xCenter,
-               topRefY: topRefY,
-               dyeFrontY: dyeFrontY,
-             ),
-       ),
+       centerlinePx = normalizeCenterline(centerlinePx),
        mainBandId = identical(mainBandId, _unset)
            ? null
            : mainBandId as String?,
@@ -409,7 +391,19 @@ class Lane {
     'status_reasons': statusReasons,
   };
 
-  factory Lane.fromJson(Map<String, Object?> json) => Lane(
+  factory Lane.fromJson(Map<String, Object?> json) {
+    final rawCenterline = json['centerline_px'] as List<Object?>?;
+    if (rawCenterline == null) {
+      throw const FormatException('Lane.centerline_px is required');
+    }
+    final centerline = <List<double>>[
+      for (final rawPoint in rawCenterline)
+        <double>[
+          for (final value in (rawPoint as List<Object?>))
+            (value as num).toDouble(),
+        ],
+    ];
+    return Lane(
     index: json['index'] as int,
     xLeft: (json['x_left_px'] as num).toDouble(),
     xRight: (json['x_right_px'] as num).toDouble(),
@@ -422,13 +416,7 @@ class Lane {
     frontSource: frontSourceFromWire(
       (json['front_source'] as String?) ?? 'auto',
     ),
-    centerlinePx: ((json['centerline_px'] as List<Object?>?)
-            ?.map(
-              (point) => (point as List<Object?>)
-                  .map((value) => (value as num).toDouble())
-                  .toList(growable: false),
-            )
-            .toList(growable: false)),
+    centerlinePx: centerline,
     mainBandId: json['main_band_id'] as String?,
     topRefY: (json['top_ref_y_px'] as num?)?.toDouble(),
     dyeFrontY: (json['dye_front_y_px'] as num?)?.toDouble(),
@@ -436,6 +424,7 @@ class Lane {
         ((json['status_reasons'] as List<Object?>?) ?? const <Object?>[])
             .cast<String>(),
   );
+  }
 }
 
 const Object _unset = Object();

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'band.dart' show normalizeSizeUnit;
+import 'lane.dart' show RfStatus, RfStatusInfo, rfStatusFromWire;
 import '../naming.dart';
 
 enum FitStatus { valid, rejected }
@@ -51,11 +52,60 @@ class CalibrationPoint {
   final int? bandIndex;
 }
 
-/// Ordinary least-squares calibration `log10(size) = a + b * Rf`.
+/// v0.4 5.8 `calibration.anchors[]` element.
+class CalibrationAnchor {
+  const CalibrationAnchor({
+    required this.bandId,
+    required this.laneId,
+    required this.assignedSizeBp,
+    required this.assignedSizeKda,
+    required this.rf,
+    required this.rfStatus,
+    required this.log10Size,
+    required this.residualLog10Size,
+  }) : assert(
+         rfStatus == RfStatus.valid || rfStatus == RfStatus.provisional,
+         'anchor rf_status must be valid or provisional',
+       );
+
+  final String bandId;
+  final String laneId;
+  final double? assignedSizeBp;
+  final double? assignedSizeKda;
+  final double rf;
+  final RfStatus rfStatus;
+  final double log10Size;
+  final double residualLog10Size;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'band_id': bandId,
+    'lane_id': laneId,
+    'assigned_size_bp': assignedSizeBp,
+    'assigned_size_kda': assignedSizeKda,
+    'rf': rf,
+    'rf_status': rfStatus.wireName,
+    'log10_size': log10Size,
+    'residual_log10_size': residualLog10Size,
+  };
+
+  factory CalibrationAnchor.fromJson(Map<String, Object?> json) =>
+      CalibrationAnchor(
+        bandId: json['band_id'] as String,
+        laneId: json['lane_id'] as String,
+        assignedSizeBp: (json['assigned_size_bp'] as num?)?.toDouble(),
+        assignedSizeKda: (json['assigned_size_kda'] as num?)?.toDouble(),
+        rf: (json['rf'] as num).toDouble(),
+        rfStatus: rfStatusFromWire(json['rf_status'] as String),
+        log10Size: (json['log10_size'] as num).toDouble(),
+        residualLog10Size: (json['residual_log10_size'] as num).toDouble(),
+      );
+}
+
+/// v0.4 5.8 complete calibration object.
 ///
-/// v0.4 semantics: [a] is the intercept (log10 size at Rf=0), [b] is the
-/// slope and must be negative for a valid curve. A caller that supplies
-/// `fitStatus = valid` with `b >= 0` is normalized to [FitStatus.rejected].
+/// Ordinary least-squares calibration `log10(size) = a + b * Rf`.
+/// [a] is the intercept, [b] is the negative slope. The JSON names follow
+/// v0.4 5.8 verbatim; `unit` is retained temporarily only for P5-2c cleanup.
 class CalibrationCurve {
   CalibrationCurve({
     required this.a,
@@ -68,14 +118,30 @@ class CalibrationCurve {
     FitStatus fitStatus = FitStatus.valid,
     List<String> markerLaneIds = const <String>[],
     List<String> migrationWarnings = const <String>[],
+    this.fitMethod = 'ols',
+    this.ladderId = '',
+    this.ladderName = '',
+    this.ladderDefinitionSha256 = '',
+    this.rfBasisStatus = 'provisional',
+    this.rmseLog10Size,
+    this.extrapolationMarginRf = 0.05,
+    List<CalibrationAnchor> anchors = const <CalibrationAnchor>[],
   }) : unit = normalizeSizeUnit(unit),
        markerLaneIds = List<String>.unmodifiable(markerLaneIds),
        migrationWarnings = List<String>.unmodifiable(migrationWarnings),
+       anchors = List<CalibrationAnchor>.unmodifiable(anchors),
        fitStatus = (fitStatus == FitStatus.valid && !(b < 0))
            ? FitStatus.rejected
            : fitStatus {
     if (!a.isFinite || !b.isFinite || !r2.isFinite) {
       throw ArgumentError('Calibration curve values must be finite');
+    }
+    if (rfBasisStatus != 'valid' && rfBasisStatus != 'provisional') {
+      throw ArgumentError.value(
+        rfBasisStatus,
+        'rfBasisStatus',
+        'must be valid or provisional',
+      );
     }
   }
 
@@ -87,7 +153,7 @@ class CalibrationCurve {
   final double r2;
   final int nPoints;
 
-  /// Canonical lowercase online unit: `bp` or `kda`.
+  /// Canonical lowercase online unit: `bp` or `kda`; retained until 2c.
   final String unit;
   final double rfMin;
   final double rfMax;
@@ -97,6 +163,18 @@ class CalibrationCurve {
   /// Transient read-side audit; never serialized into `calibration{}`.
   final List<String> migrationWarnings;
 
+  /// v0.4 5.8 fields.
+  final String fitMethod;
+  final String ladderId;
+  final String ladderName;
+  final String ladderDefinitionSha256;
+  final String rfBasisStatus;
+  final double? rmseLog10Size;
+  final double extrapolationMarginRf;
+  final List<CalibrationAnchor> anchors;
+
+  int get nAnchors => anchors.length;
+
   double sizeAt(double rf) => math.pow(10, a + b * rf).toDouble();
 
   bool isExtrapolated(double rf) => rf < rfMin || rf > rfMax;
@@ -105,17 +183,36 @@ class CalibrationCurve {
     FitStatus? fitStatus,
     List<String>? markerLaneIds,
     List<String>? migrationWarnings,
+    String? fitMethod,
+    String? ladderId,
+    String? ladderName,
+    String? ladderDefinitionSha256,
+    String? rfBasisStatus,
+    double? rmseLog10Size,
+    double? extrapolationMarginRf,
+    List<CalibrationAnchor>? anchors,
+    int? nPoints,
   }) => CalibrationCurve(
     a: a,
     b: b,
     r2: r2,
-    nPoints: nPoints,
+    nPoints: nPoints ?? this.nPoints,
     unit: unit,
     rfMin: rfMin,
     rfMax: rfMax,
     fitStatus: fitStatus ?? this.fitStatus,
     markerLaneIds: markerLaneIds ?? this.markerLaneIds,
     migrationWarnings: migrationWarnings ?? this.migrationWarnings,
+    fitMethod: fitMethod ?? this.fitMethod,
+    ladderId: ladderId ?? this.ladderId,
+    ladderName: ladderName ?? this.ladderName,
+    ladderDefinitionSha256:
+        ladderDefinitionSha256 ?? this.ladderDefinitionSha256,
+    rfBasisStatus: rfBasisStatus ?? this.rfBasisStatus,
+    rmseLog10Size: rmseLog10Size ?? this.rmseLog10Size,
+    extrapolationMarginRf:
+        extrapolationMarginRf ?? this.extrapolationMarginRf,
+    anchors: anchors ?? this.anchors,
   );
 
   /// Ordinary least-squares fit. Returns null below two usable markers, for
@@ -187,40 +284,85 @@ class CalibrationCurve {
   }
 
   Map<String, Object?> toJson() => <String, Object?>{
-    'a': a,
-    'b': b,
-    'r2': r2,
-    'n_points': nPoints,
-    'unit': unit,
-    'rf_min': rfMin,
-    'rf_max': rfMax,
     'fit_status': fitStatus.wireName,
+    'fit_method': fitMethod,
+    'ladder_id': ladderId,
+    'ladder_name': ladderName,
+    'ladder_definition_sha256': ladderDefinitionSha256,
     'marker_lane_ids': markerLaneIds,
+    'curve_a_log10_size': a,
+    'curve_b_log10_size_per_rf': b,
+    'curve_r2': r2,
+    'n_anchors': anchors.length,
+    'rf_basis_status': rfBasisStatus,
+    'rf_min_anchor': rfMin,
+    'rf_max_anchor': rfMax,
+    'rmse_log10_size': rmseLog10Size,
+    'extrapolation_margin_rf': extrapolationMarginRf,
+    'anchors': <Map<String, Object?>>[
+      for (final anchor in anchors) anchor.toJson(),
+    ],
+    // Not in v0.4 5.8; retained temporarily for P5-2c cleanup.
+    'unit': unit,
   };
 
   factory CalibrationCurve.fromJson(Map<String, Object?> json) {
-    final rawA = (json['a'] as num).toDouble();
-    final rawB = (json['b'] as num).toDouble();
+    final rawA =
+        ((json['curve_a_log10_size'] ?? json['a']) as num).toDouble();
+    final rawB =
+        ((json['curve_b_log10_size_per_rf'] ?? json['b']) as num).toDouble();
     // P5-2a以前：a=斜率（负）、b=截距（正）。交换后再交给构造器，因此
     // 新语义的 b<0 归一逻辑不会把旧有效曲线静默降成 rejected。
     final isLegacy = rawA < 0 && rawB > 0;
-    return CalibrationCurve(
-        a: isLegacy ? rawB : rawA,
-        b: isLegacy ? rawA : rawB,
-        r2: (json['r2'] as num).toDouble(),
-        nPoints: json['n_points'] as int,
-        unit: json['unit'] as String,
-        rfMin: (json['rf_min'] as num).toDouble(),
-        rfMax: (json['rf_max'] as num).toDouble(),
-        fitStatus: fitStatusFromWire(
-          (json['fit_status'] as String?) ?? 'valid',
+    final rawAnchors =
+        (json['anchors'] as List<Object?>?) ?? const <Object?>[];
+    final anchors = <CalibrationAnchor>[
+      for (final raw in rawAnchors)
+        CalibrationAnchor.fromJson(
+          (raw as Map<Object?, Object?>).cast<String, Object?>(),
         ),
-        markerLaneIds:
-            ((json['marker_lane_ids'] as List<Object?>?) ?? const <Object?>[])
-                .cast<String>(),
-        migrationWarnings: isLegacy
-            ? const <String>[kCalibrationLegacyAbSwapped]
-            : const <String>[],
-      );
+    ];
+    final rawUnit = json['unit'] as String?;
+    final unit = rawUnit ??
+        (anchors.any((anchor) => anchor.assignedSizeKda != null)
+            ? 'kda'
+            : 'bp');
+    final rfBasis = json['rf_basis_status'] as String? ??
+        (anchors.isNotEmpty &&
+                anchors.every((anchor) => anchor.rfStatus == RfStatus.valid)
+            ? 'valid'
+            : 'provisional');
+    return CalibrationCurve(
+      a: isLegacy ? rawB : rawA,
+      b: isLegacy ? rawA : rawB,
+      r2: ((json['curve_r2'] ?? json['r2']) as num).toDouble(),
+      nPoints: (json['n_anchors'] as int?) ??
+          (json['n_points'] as int?) ??
+          anchors.length,
+      unit: unit,
+      rfMin: (((json['rf_min_anchor'] ?? json['rf_min']) as num?) ?? 0)
+          .toDouble(),
+      rfMax: (((json['rf_max_anchor'] ?? json['rf_max']) as num?) ?? 0)
+          .toDouble(),
+      fitStatus: fitStatusFromWire(
+        (json['fit_status'] as String?) ?? 'valid',
+      ),
+      markerLaneIds:
+          ((json['marker_lane_ids'] as List<Object?>?) ?? const <Object?>[])
+              .cast<String>(),
+      migrationWarnings: isLegacy
+          ? const <String>[kCalibrationLegacyAbSwapped]
+          : const <String>[],
+      fitMethod: (json['fit_method'] as String?) ?? 'ols',
+      ladderId: (json['ladder_id'] as String?) ?? '',
+      ladderName: (json['ladder_name'] as String?) ?? '',
+      ladderDefinitionSha256:
+          (json['ladder_definition_sha256'] as String?) ?? '',
+      rfBasisStatus: rfBasis,
+      rmseLog10Size: (json['rmse_log10_size'] as num?)?.toDouble(),
+      extrapolationMarginRf:
+          ((json['extrapolation_margin_rf'] as num?) ?? 0.05).toDouble(),
+      anchors: anchors,
+    );
   }
 }

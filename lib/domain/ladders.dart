@@ -39,14 +39,26 @@ class LadderDefinition {
 
   bool get isSparse => knownCount < bandCount;
 
+  /// JCS-canonical semantic record: keys sorted by UTF-16 code units and
+  /// known ladder rungs emitted as integers (never `2000.0`) or null. The
+  /// built-in ladders contain only integral rungs and UTF-16-safe ASCII keys,
+  /// so `jsonEncode` of this ordered map is byte-for-byte RFC 8785 JCS.
   Map<String, Object?> toSemanticJson() => <String, Object?>{
+    'bands_top_to_bottom': <Object?>[
+      for (final value in bandsTopToBottom)
+        if (value == null)
+          null
+        else if (value == value.truncateToDouble())
+          value.toInt()
+        else
+          value,
+    ],
     'id': id,
     'unit': unit,
-    'bands_top_to_bottom': bandsTopToBottom,
   };
 
-  /// JCS-like canonical UTF-8 SHA-256 of the semantic ladder record (ID,
-  /// unit, ordered known values). Name / display order are excluded.
+  /// JCS-canonical UTF-8 SHA-256 of the semantic ladder record (ID, unit,
+  /// ordered integer/null known values). Name / display order are excluded.
   String get definitionSha256 {
     final canonical = jsonEncode(toSemanticJson());
     return sha256.convert(utf8.encode(canonical)).toString();

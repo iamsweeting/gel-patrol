@@ -50,6 +50,26 @@ String normalizeSizeUnit(String unit) => switch (unit) {
 String sizeUnitForDisplay(String unit) =>
     normalizeSizeUnit(unit) == 'kda' ? 'kDa' : 'bp';
 
+/// v0.4 5.7 marker match status for band-level calibration eligibility.
+enum MarkerMatchStatus { matched, unmatched, excluded, notMarker }
+
+extension MarkerMatchStatusInfo on MarkerMatchStatus {
+  String get wireName => switch (this) {
+    MarkerMatchStatus.matched => 'matched',
+    MarkerMatchStatus.unmatched => 'unmatched',
+    MarkerMatchStatus.excluded => 'excluded',
+    MarkerMatchStatus.notMarker => 'not_marker',
+  };
+}
+
+MarkerMatchStatus markerMatchStatusFromWire(String value) => switch (value) {
+  'matched' => MarkerMatchStatus.matched,
+  'unmatched' => MarkerMatchStatus.unmatched,
+  'excluded' => MarkerMatchStatus.excluded,
+  'not_marker' => MarkerMatchStatus.notMarker,
+  _ => throw FormatException('Unknown marker_match_status: $value'),
+};
+
 /// Band-level `size_status` uses `marker_assigned` for marker bands; the
 /// `not_applicable` value remains only for lane-level / manifest projections of
 /// marker lanes. A Band can therefore never carry `not_applicable`.
@@ -105,6 +125,7 @@ class Band {
     required this.relativePercent,
     this.sizeExtrapolated = false,
     this.markerKnownSize,
+    this.markerMatchStatus = MarkerMatchStatus.notMarker,
     List<String> statusReasons = const <String>[],
   }) : laneId = laneId ?? FileNaming.laneId(laneIndex),
        bandId = bandId ?? FileNaming.bandId(laneIndex: laneIndex, bandOrdinal: 1),
@@ -173,6 +194,9 @@ class Band {
   /// Known marker value used only to fit the curve. Never a sample size.
   final double? markerKnownSize;
 
+  /// Matched marker bands on the selected ladder enter `calibration.anchors`.
+  final MarkerMatchStatus markerMatchStatus;
+
   /// Machine-readable reasons for a degraded or warning status.
   final List<String> statusReasons;
 
@@ -207,6 +231,7 @@ class Band {
     Object? relativePercent = _unsetBand,
     bool? sizeExtrapolated,
     Object? markerKnownSize = _unsetBand,
+    MarkerMatchStatus? markerMatchStatus,
     List<String>? statusReasons,
   }) => Band(
     laneIndex: laneIndex ?? this.laneIndex,
@@ -244,6 +269,7 @@ class Band {
     markerKnownSize: identical(markerKnownSize, _unsetBand)
         ? this.markerKnownSize
         : markerKnownSize as double?,
+    markerMatchStatus: markerMatchStatus ?? this.markerMatchStatus,
     statusReasons: statusReasons ?? this.statusReasons,
   );
 
@@ -266,6 +292,7 @@ class Band {
     'size_kda': sizeKda,
     'marker_value_bp': markerValueBp,
     'marker_value_kda': markerValueKda,
+    'marker_match_status': markerMatchStatus.wireName,
     'size_status': sizeStatus.wireName,
     'quant_status': quantStatus.wireName,
     'relative_percent': relativePercent,
@@ -305,6 +332,13 @@ class Band {
       markerKnownSize = (json['marker_known_size'] as num?)?.toDouble();
       unit = (json['unit'] as String?) ?? 'bp';
     }
+    final markerStatus = json['marker_match_status'] == null
+        ? (markerKnownSize != null
+              ? MarkerMatchStatus.matched
+              : (json['size_status'] == 'marker_assigned'
+                    ? MarkerMatchStatus.unmatched
+                    : MarkerMatchStatus.notMarker))
+        : markerMatchStatusFromWire(json['marker_match_status'] as String);
     return Band(
       laneIndex: json['lane_index'] as int,
       laneId: json['lane_id'] as String?,
@@ -330,6 +364,7 @@ class Band {
       relativePercent: (json['relative_percent'] as num?)?.toDouble(),
       sizeExtrapolated: (json['size_extrapolated'] as bool?) ?? false,
       markerKnownSize: markerKnownSize,
+      markerMatchStatus: markerStatus,
       statusReasons:
           ((json['status_reasons'] as List<Object?>?) ?? const <Object?>[])
               .cast<String>(),

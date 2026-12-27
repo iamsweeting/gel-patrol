@@ -6,6 +6,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gel_patrol/domain/ladders.dart';
 import 'package:gel_patrol/domain/manifest.dart';
 import 'package:gel_patrol/domain/models/analysis_run.dart';
 import 'package:gel_patrol/domain/models/band.dart';
@@ -40,7 +41,7 @@ void main() {
     }
   });
 
-  test('L02：8 道；lane1 锚点≥5、lane7 锚点≥6；合并 R²≥0.98；a=截距>0、b=负斜率，两 curve 的 a/b 相对差≤15%', () {
+  test('L02：8 道；lane1 锚点≥5、lane7 锚点≥6；单 ladder 选 7 锚点 lane7（ladder_1kb），a=截距>0、b=负斜率', () {
     final run = runs[l02]!;
     expect(run.laneCount, 8);
     expect(
@@ -58,7 +59,15 @@ void main() {
     expect(combined.a, greaterThan(0));
     expect(combined.b, lessThan(0));
     expect(combined.r2, greaterThanOrEqualTo(0.98));
-    expect(combined.nPoints, anchorsFor(1) + anchorsFor(7));
+    // Single-ladder arbitration: lane7 has 7 anchors vs lane1's 5.
+    expect(combined.ladderId, 'ladder_1kb');
+    expect(combined.nAnchors, 7);
+    expect(combined.nPoints, anchorsFor(7));
+    expect(combined.markerLaneIds, <String>['L01', 'L07']);
+    expect(
+      combined.anchors.every((anchor) => anchor.laneId == 'L07'),
+      isTrue,
+    );
     expect(run.unit, 'bp');
     expect(run.assayType, 'nucleic_acid_agarose');
 
@@ -621,6 +630,264 @@ void main() {
         expect(calibration.fitStatus, FitStatus.valid, reason: name);
         expect(calibration.a, greaterThan(0), reason: name);
         expect(calibration.b, lessThan(0), reason: name);
+      }
+    }
+  });
+
+  test('P5-2b2 五图：起点未检测，lane 与根 warnings/status_reasons 记 ORIGIN_ASSUMED_TOP_EDGE', () {
+    for (final name in allFixtureRawNames) {
+      final run = runs[name]!;
+      expect(
+        run.lanes.every((lane) => lane.originSource == OriginSource.auto),
+        isTrue,
+        reason: name,
+      );
+      for (final lane in run.lanes) {
+        expect(
+          lane.statusReasons,
+          contains(kOriginAssumedTopEdge),
+          reason: '$name ${lane.laneId}',
+        );
+      }
+      expect(run.statusReasons, contains(kOriginAssumedTopEdge), reason: name);
+      final json = run.toJson();
+      final lanesJson = (json['lanes'] as List<Object?>)
+          .cast<Map<String, Object?>>();
+      for (final laneJson in lanesJson) {
+        expect(laneJson['origin_source'], 'auto', reason: name);
+        expect(
+          laneJson['status_reasons'] as List<Object?>,
+          contains(kOriginAssumedTopEdge),
+          reason: name,
+        );
+      }
+      expect(
+        json['status_reasons'] as List<Object?>,
+        contains(kOriginAssumedTopEdge),
+        reason: name,
+      );
+      final warnings = (json['warnings'] as List<Object?>)
+          .cast<Map<String, Object?>>();
+      final originWarnings = warnings
+          .where((warning) => warning['code'] == kOriginAssumedTopEdge)
+          .toList();
+      expect(originWarnings.length, run.lanes.length, reason: name);
+      expect(
+        originWarnings.map((warning) => warning['lane_id']).toSet(),
+        run.lanes.map((lane) => lane.laneId).toSet(),
+        reason: name,
+      );
+      for (final warning in originWarnings) {
+        expect(warning['module'], 'rf', reason: name);
+        expect(warning['severity'], 'warning', reason: name);
+        expect(warning['message'] as String, contains('top edge'));
+      }
+    }
+  });
+
+  test('P5-2b2 五图：完整 calibration、anchors 外键 matched、size 互斥，L02 单 ladder 选 ladder_1kb 且 13 条 sample 仍全 out_of_range', () {
+    const expectedLadder = <String, String>{
+      l01: 'generuler_50bp',
+      l02: 'ladder_1kb',
+      l03: 'labxchange_protein_partial',
+      l05: 'prestained_protein_9',
+    };
+    for (final name in allFixtureRawNames) {
+      final run = runs[name]!;
+      final calibration = run.calibration;
+      if (name == l04) {
+        expect(calibration, isNull, reason: name);
+        continue;
+      }
+      expect(calibration, isNotNull, reason: name);
+      final curve = calibration!;
+      expect(curve.fitMethod, 'ols', reason: name);
+      expect(curve.fitStatus, FitStatus.valid, reason: name);
+      expect(curve.a, greaterThan(0), reason: name);
+      expect(curve.b, lessThan(0), reason: name);
+      expect(curve.r2, greaterThan(0), reason: name);
+      expect(curve.ladderId, expectedLadder[name], reason: name);
+      final ladder = kBuiltinLadders.firstWhere(
+        (candidate) => candidate.id == curve.ladderId,
+      );
+      expect(curve.ladderName, ladder.name, reason: name);
+      expect(
+        curve.ladderDefinitionSha256,
+        ladder.definitionSha256,
+        reason: name,
+      );
+      expect(
+        RegExp(r'^[0-9a-f]{64}$').hasMatch(curve.ladderDefinitionSha256),
+        isTrue,
+        reason: name,
+      );
+      final markerLaneIds = <String>[
+        for (final lane in run.lanes)
+          if (lane.role == LaneRole.marker) lane.laneId,
+      ];
+      expect(curve.markerLaneIds, markerLaneIds, reason: name);
+      expect(curve.rfBasisStatus, 'provisional', reason: name);
+      expect(
+        curve.extrapolationMarginRf,
+        closeTo(params.rfExtrapolationMargin, 1e-12),
+        reason: name,
+      );
+      expect(curve.anchors.length, curve.nAnchors, reason: name);
+      expect(curve.anchors.length, curve.nPoints, reason: name);
+      expect(curve.anchors, isNotEmpty, reason: name);
+      expect(curve.rmseLog10Size, isNotNull, reason: name);
+      expect(curve.rmseLog10Size!, greaterThanOrEqualTo(0), reason: name);
+      final rms = math.sqrt(
+        curve.anchors.fold<double>(
+              0.0,
+              (sum, anchor) =>
+                  sum + anchor.residualLog10Size * anchor.residualLog10Size,
+            ) /
+            curve.anchors.length,
+      );
+      expect(curve.rmseLog10Size!, closeTo(rms, 1e-12), reason: name);
+      final rfs = curve.anchors.map((anchor) => anchor.rf).toList();
+      expect(
+        curve.rfMin,
+        closeTo(rfs.reduce(math.min), 1e-12),
+        reason: name,
+      );
+      expect(
+        curve.rfMax,
+        closeTo(rfs.reduce(math.max), 1e-12),
+        reason: name,
+      );
+
+      final bandsById = <String, Band>{
+        for (final band in run.bands) band.bandId: band,
+      };
+      for (final anchor in curve.anchors) {
+        final band = bandsById[anchor.bandId];
+        expect(band, isNotNull, reason: '$name ${anchor.bandId}');
+        expect(
+          band!.markerMatchStatus,
+          MarkerMatchStatus.matched,
+          reason: '$name ${anchor.bandId}',
+        );
+        expect(anchor.laneId, band.laneId, reason: name);
+        expect(anchor.rf, closeTo(band.rf!, 1e-12), reason: name);
+        expect(anchor.rfStatus, RfStatus.provisional, reason: name);
+        expect(
+          (anchor.assignedSizeBp != null ? 1 : 0) +
+              (anchor.assignedSizeKda != null ? 1 : 0),
+          1,
+          reason: '$name ${anchor.bandId} assigned size must be unit-exclusive',
+        );
+        final size = anchor.assignedSizeBp ?? anchor.assignedSizeKda!;
+        expect(
+          anchor.log10Size,
+          closeTo(math.log(size) / math.ln10, 1e-12),
+          reason: name,
+        );
+        expect(
+          anchor.residualLog10Size,
+          closeTo(
+            anchor.log10Size - (curve.a + curve.b * anchor.rf),
+            1e-12,
+          ),
+          reason: name,
+        );
+      }
+      for (var i = 1; i < curve.anchors.length; i++) {
+        final previous = bandsById[curve.anchors[i - 1].bandId]!;
+        final current = bandsById[curve.anchors[i].bandId]!;
+        expect(
+          previous.laneIndex < current.laneIndex ||
+              (previous.laneIndex == current.laneIndex &&
+                  previous.centerSPx <= current.centerSPx),
+          isTrue,
+          reason: '$name anchors sorted by lane_index, center_s_px',
+        );
+      }
+
+      final json = run.toJson();
+      final calibrationJson = json['calibration'] as Map<String, Object?>;
+      expect(calibrationJson.keys.toSet(), <String>{
+        'fit_status',
+        'fit_method',
+        'ladder_id',
+        'ladder_name',
+        'ladder_definition_sha256',
+        'marker_lane_ids',
+        'curve_a_log10_size',
+        'curve_b_log10_size_per_rf',
+        'curve_r2',
+        'n_anchors',
+        'rf_basis_status',
+        'rf_min_anchor',
+        'rf_max_anchor',
+        'rmse_log10_size',
+        'extrapolation_margin_rf',
+        'anchors',
+        'unit',
+      }, reason: name);
+      final anchorsJson = (calibrationJson['anchors'] as List<Object?>)
+          .cast<Map<String, Object?>>();
+      expect(anchorsJson.length, calibrationJson['n_anchors'], reason: name);
+      expect(anchorsJson.length, curve.anchors.length, reason: name);
+      for (final anchorJson in anchorsJson) {
+        expect(anchorJson.keys.toSet(), <String>{
+          'band_id',
+          'lane_id',
+          'assigned_size_bp',
+          'assigned_size_kda',
+          'rf',
+          'rf_status',
+          'log10_size',
+          'residual_log10_size',
+        }, reason: name);
+      }
+      final warnings = (json['warnings'] as List<Object?>)
+          .cast<Map<String, Object?>>();
+      if (name == l02) {
+        expect(curve.ladderId, 'ladder_1kb', reason: name);
+        expect(curve.nAnchors, 7, reason: name);
+        expect(
+          curve.anchors.every((anchor) => anchor.laneId == 'L07'),
+          isTrue,
+          reason: 'L02 anchors all from selected lane7 ladder_1kb',
+        );
+        expect(curve.markerLaneIds, <String>['L01', 'L07'], reason: name);
+        final ignored = warnings.where(
+          (warning) =>
+              warning['code'] == 'MULTI_LADDER_IGNORED' &&
+              warning['lane_id'] == 'L01',
+        );
+        expect(ignored, hasLength(1), reason: name);
+        expect(ignored.single['message'] as String, contains('ladder_100bp'));
+        final sampleBands = <Band>[
+          for (final band in run.bands)
+            if (run.lanes.firstWhere((lane) => lane.index == band.laneIndex)
+                    .role ==
+                LaneRole.sample)
+              band,
+        ];
+        expect(sampleBands, hasLength(13), reason: name);
+        expect(
+          sampleBands.every(
+            (band) => band.sizeStatus == SizeStatus.outOfRange,
+          ),
+          isTrue,
+          reason: 'L02 13 sample bands remain out_of_range',
+        );
+        expect(
+          sampleBands.every(
+            (band) => band.sizeBp == null && band.sizeKda == null,
+          ),
+          isTrue,
+          reason: name,
+        );
+      } else {
+        expect(
+          warnings.any((warning) => warning['code'] == 'MULTI_LADDER_IGNORED'),
+          isFalse,
+          reason: name,
+        );
       }
     }
   });

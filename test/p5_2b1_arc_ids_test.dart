@@ -28,16 +28,23 @@ void main() {
     final calibration = Map<String, Object?>.from(
       json['calibration'] as Map<Object?, Object?>,
     );
-    final currentA = calibration['a'] as num;
-    final currentB = calibration['b'] as num;
+    final currentA = calibration['curve_a_log10_size'] as num;
+    final currentB = calibration['curve_b_log10_size_per_rf'] as num;
     expect(currentA, greaterThan(0), reason: '新语义 a 是截距');
     expect(currentB, lessThan(0), reason: '新语义 b 是负斜率');
 
     // P5-2a 前的 DATA：a 存斜率（负），b 存截距（正），fit_status=valid。
-    final legacy = Map<String, Object?>.from(calibration)
-      ..['a'] = currentB
-      ..['b'] = currentA
-      ..['fit_status'] = 'valid';
+    final legacy = <String, Object?>{
+      'a': currentB,
+      'b': currentA,
+      'r2': calibration['curve_r2'],
+      'n_points': calibration['n_anchors'],
+      'unit': calibration['unit'],
+      'rf_min': calibration['rf_min_anchor'],
+      'rf_max': calibration['rf_max_anchor'],
+      'fit_status': 'valid',
+      'marker_lane_ids': calibration['marker_lane_ids'],
+    };
 
     final direct = CalibrationCurve.fromJson(legacy);
     expect(direct.fitStatus, FitStatus.valid);

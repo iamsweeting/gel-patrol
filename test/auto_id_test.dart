@@ -17,6 +17,10 @@ Lane laneAt(int index, {required LaneRole role, String? sampleId}) => Lane(
   role: role,
   sampleId: sampleId,
   bandCount: 0,
+  centerlinePx: <List<double>>[
+    <double>[index * 100.0 + 40, 0],
+    <double>[index * 100.0 + 40, 100],
+  ],
 );
 
 void main() {

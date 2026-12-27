@@ -35,6 +35,10 @@ AnalysisRun sampleRun() => AnalysisRun(
       role: LaneRole.sample,
       sampleId: 'B001-L01',
       bandCount: 0,
+      centerlinePx: <List<double>>[
+        <double>[5, 0],
+        <double>[5, 100],
+      ],
     ),
   ],
   bands: const [],

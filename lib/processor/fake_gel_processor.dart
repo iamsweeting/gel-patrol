@@ -10,6 +10,8 @@ import '../domain/models/calibration.dart';
 import '../domain/models/gel_image.dart';
 import '../domain/models/lane.dart';
 import '../domain/models/quality.dart';
+import '../domain/calibration_builder.dart';
+import '../domain/ladders.dart';
 import '../domain/naming.dart';
 import '../domain/params.dart';
 import '../domain/quant.dart';
@@ -100,6 +102,11 @@ class FakeGelProcessor implements GelProcessor {
     );
     final topRefY = (_fixture['top_ref_y_px'] as num?)?.toDouble();
     final dyeFrontY = (_fixture['dye_front_y_px'] as num?)?.toDouble();
+    if (topRefY == null || dyeFrontY == null || dyeFrontY < topRefY) {
+      throw const FormatException(
+        'Fixture has no usable vertical geometry for a centerline',
+      );
+    }
     final lanes = <Lane>[];
     for (var i = 0; i < fixtureLanes.length; i++) {
       final fixtureLane = fixtureLanes[i] as Map<String, dynamic>;
@@ -121,15 +128,10 @@ class FakeGelProcessor implements GelProcessor {
           frontSource: frontSource,
           topRefY: topRefY,
           dyeFrontY: dyeFrontY,
-          centerlinePx:
-              topRefY != null &&
-                  dyeFrontY != null &&
-                  dyeFrontY >= topRefY
-              ? <List<double>>[
-                  <double>[xCenter, topRefY],
-                  <double>[xCenter, dyeFrontY],
-                ]
-              : null,
+          centerlinePx: <List<double>>[
+            <double>[xCenter, topRefY],
+            <double>[xCenter, dyeFrontY],
+          ],
         ),
       );
     }
@@ -159,6 +161,9 @@ class FakeGelProcessor implements GelProcessor {
           ? (yCenter - top) / (front - top)
           : 0.0;
       final isMarker = lane.role == LaneRole.marker;
+      final markerKnownSize = isMarker
+          ? (band['marker_known_size'] as num?)?.toDouble()
+          : null;
       final QuantStatus initialQuantStatus;
       if (isMarker) {
         initialQuantStatus = QuantStatus.notApplicable;
@@ -185,9 +190,12 @@ class FakeGelProcessor implements GelProcessor {
           sizeStatus: SizeStatus.notApplicable,
           quantStatus: initialQuantStatus,
           relativePercent: null,
-          markerKnownSize: isMarker
-              ? (band['marker_known_size'] as num?)?.toDouble()
-              : null,
+          markerKnownSize: markerKnownSize,
+          markerMatchStatus: isMarker
+              ? (markerKnownSize != null && markerKnownSize > 0
+                    ? MarkerMatchStatus.matched
+                    : MarkerMatchStatus.unmatched)
+              : MarkerMatchStatus.notMarker,
         ),
       );
     }
@@ -223,43 +231,37 @@ class FakeGelProcessor implements GelProcessor {
     detected = assignStableBandIds(detected, lanes);
     detected = projectBandsArc(detected, lanes);
 
-    final markerPoints = <CalibrationPoint>[];
-    for (final band in detected) {
-      final lane = lanes.firstWhere((lane) => lane.index == band.laneIndex);
-      if (lane.role == LaneRole.marker &&
-          band.markerKnownSize != null &&
-          band.markerKnownSize! > 0 &&
-          band.rf != null) {
-        markerPoints.add(
-          CalibrationPoint(
-            rf: band.rf!,
-            sizeValue: band.markerKnownSize!,
-            laneIndex: lane.index,
-          ),
+    final effectiveUnit = normalizeSizeUnit(params.sizeUnit);
+    final ladderByMarkerLane = <int, LadderDefinition>{};
+    for (final lane in lanes.where((lane) => lane.role == LaneRole.marker)) {
+      final knownSizes = <double>{
+        for (final band in detected)
+          if (band.laneIndex == lane.index &&
+              band.markerKnownSize != null &&
+              band.markerKnownSize! > 0)
+            band.markerKnownSize!,
+      }.toList()..sort((a, b) => b.compareTo(a));
+      if (knownSizes.isNotEmpty) {
+        ladderByMarkerLane[lane.index] = LadderDefinition(
+          id: 'fake_fixture_ladder_${lane.index}',
+          name: 'Fake fixture ladder (lane ${lane.index})',
+          unit: effectiveUnit,
+          minAnchors: 1,
+          bandsTopToBottom: knownSizes,
         );
       }
     }
-    final fittedCurve = CalibrationCurve.fit(
-      markerPoints,
-      unit: params.sizeUnit,
+    final calibrationResult = buildSingleLadderCalibration(
+      lanes: lanes,
+      bands: detected,
+      ladderByMarkerLane: ladderByMarkerLane,
+      unit: effectiveUnit,
+      r2Threshold: params.r2Threshold,
+      extrapolationMarginRf: params.rfExtrapolationMargin,
     );
-    final fitValid =
-        fittedCurve != null &&
-        fittedCurve.fitStatus == FitStatus.valid &&
-        fittedCurve.r2 >= params.r2Threshold;
-    final markerLaneIds = <String>[
-      for (final lane in lanes)
-        if (lane.role == LaneRole.marker) lane.laneId,
-    ];
-    final curve = fittedCurve == null
-        ? null
-        : (fitValid
-                  ? fittedCurve
-                  : fittedCurve.copyWith(fitStatus: FitStatus.rejected))
-              .copyWith(markerLaneIds: markerLaneIds);
-    final rfBasisProvisional = lanes.any(
-      (lane) => lane.role == LaneRole.marker && lane.frontSource.isProvisional,
-    );
+    final curve = calibrationResult.curve;
+    final fitValid = curve != null && curve.fitStatus == FitStatus.valid;
+    final rfBasisProvisional = curve?.rfBasisStatus == 'provisional';
     final lanesByIndex = <int, Lane>{
       for (final lane in lanes) lane.index: lane,
     };
@@ -285,7 +287,7 @@ class FakeGelProcessor implements GelProcessor {
       final saturated = band.quantStatus == QuantStatus.saturated;
       final rf = band.rf;
       final candidateSize = rf != null && rf >= 0 && rf <= 1 && fitValid
-          ? curve?.sizeAt(rf)
+          ? curve.sizeAt(rf)
           : null;
       final decision = SizeStatusResolver.resolveSizeStatusDetailed(
         isMarker: false,

@@ -60,6 +60,10 @@ void main() {
             sampleId: role == LaneRole.sample ? 'S${lane.index.toString().padLeft(2, '0')}' : null,
             bandCount: bands.length,
             frontSource: FrontSource.provisionalBottom,
+            centerlinePx: <List<double>>[
+              <double>[lane.xCenter, 0],
+              <double>[lane.xCenter, (normalized.height - 1).toDouble()],
+            ],
           ),
         );
         laneBandsByIndex[lane.index] = bands;
@@ -113,6 +117,10 @@ void main() {
         sampleId: null,
         bandCount: markerBands.length,
         frontSource: FrontSource.provisionalBottom,
+        centerlinePx: <List<double>>[
+          <double>[markerLane.xCenter, 0],
+          <double>[markerLane.xCenter, (normalized.height - 1).toDouble()],
+        ],
       ),
     ];
     final assigned = assignRelativePercentages(lanes: lanes, bands: markerBands);

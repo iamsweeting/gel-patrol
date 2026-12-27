@@ -4,6 +4,7 @@ import 'package:crypto/crypto.dart';
 
 import '../domain/ladders.dart';
 import '../domain/arc_projection.dart';
+import '../domain/calibration_builder.dart';
 import '../domain/models/analysis_run.dart';
 import '../domain/models/band.dart';
 import '../domain/models/calibration.dart';
@@ -212,7 +213,10 @@ class DartGelProcessor implements GelProcessor {
             <double>[b.xCenter, topRefY],
             <double>[b.xCenter, dyeFrontY],
           ],
-          statusReasons: session.roles.reasons,
+          statusReasons: <String>{
+            ...session.roles.reasons,
+            kOriginAssumedTopEdge,
+          }.toList(growable: false),
         ),
       );
     }
@@ -300,6 +304,7 @@ class DartGelProcessor implements GelProcessor {
     required String assayType,
     required String effectiveUnit,
     required String? ladderId,
+    required List<IgnoredLadderCandidate> ignoredLadders,
     required String batchId,
     required String analyzedAt,
     required List<String> runReasons,
@@ -352,11 +357,12 @@ class DartGelProcessor implements GelProcessor {
       String severity,
       String module,
       String message,
+      {String? laneId}
     ) {
       warnings.add(<String, Object?>{
         'band_id': null,
         'code': code,
-        'lane_id': null,
+        'lane_id': laneId,
         'message': message,
         'module': module,
         'severity': severity,
@@ -381,6 +387,27 @@ class DartGelProcessor implements GelProcessor {
     }
     for (final code in session.roles.reasons) {
       addWarning(code, 'info', 'lane', 'marker role evidence did not pass');
+    }
+    for (final lane in lanes) {
+      if (lane.statusReasons.contains(kOriginAssumedTopEdge)) {
+        addWarning(
+          kOriginAssumedTopEdge,
+          'warning',
+          'rf',
+          kOriginAssumedTopEdgeMessage,
+          laneId: lane.laneId,
+        );
+      }
+    }
+    for (final ignored in ignoredLadders) {
+      addWarning(
+        'MULTI_LADDER_IGNORED',
+        'warning',
+        'calibration',
+        'marker lane ${ignored.laneId} ladder ${ignored.ladderId} was not '
+            'selected for the single image calibration',
+        laneId: ignored.laneId,
+      );
     }
     if (lanes.any((lane) => lane.frontSource.isProvisional)) {
       addWarning(
@@ -473,13 +500,11 @@ class DartGelProcessor implements GelProcessor {
 
     // Effective assay unit comes from the matched built-in ladder (protein
     // fixtures are kDa even though the placeholder config size_unit is bp).
-    String? ladderId;
     String? ladderUnit;
     for (var i = 0; i < bounds.length; i++) {
       if (roles[i] != LaneRole.marker) continue;
       final match = auto.markerMatches[i];
       if (match != null) {
-        ladderId ??= match.ladder.id;
         ladderUnit ??= match.unit;
       }
     }
@@ -503,6 +528,11 @@ class DartGelProcessor implements GelProcessor {
         laneBands[j] = laneBands[j].copyWith(
           unit: effectiveUnit,
           markerKnownSize: known,
+          markerMatchStatus: roles[i] == LaneRole.marker
+              ? (known != null && known > 0
+                    ? MarkerMatchStatus.matched
+                    : MarkerMatchStatus.unmatched)
+              : MarkerMatchStatus.notMarker,
         );
       }
       rawBandsByLane[i] = laneBands;
@@ -526,44 +556,24 @@ class DartGelProcessor implements GelProcessor {
     detected = assignStableBandIds(detected, lanes);
     detected = projectBandsArc(detected, lanes);
 
-    // Calibration anchors: marker bands that kept a known ladder value.
-    final markerPoints = <CalibrationPoint>[];
-    for (final band in detected) {
-      final lane = lanesByIndex[band.laneIndex]!;
-      if (lane.role == LaneRole.marker &&
-          band.markerKnownSize != null &&
-          band.markerKnownSize! > 0 &&
-          band.rf != null) {
-        markerPoints.add(
-          CalibrationPoint(
-            rf: band.rf!,
-            sizeValue: band.markerKnownSize!,
-            laneIndex: lane.index,
-          ),
-        );
-      }
-    }
-    final fittedCurve = CalibrationCurve.fit(
-      markerPoints,
+    // Each marker lane is fitted independently; exactly one ladder is chosen
+    // as the single image calibration (v0.4 5.8).
+    final ladderByMarkerLane = <int, LadderDefinition>{
+      for (var i = 0; i < bounds.length; i++)
+        if (roles[i] == LaneRole.marker && auto.markerMatches[i] != null)
+          bounds[i].index: auto.markerMatches[i]!.ladder,
+    };
+    final calibrationResult = buildSingleLadderCalibration(
+      lanes: lanes,
+      bands: detected,
+      ladderByMarkerLane: ladderByMarkerLane,
       unit: effectiveUnit,
+      r2Threshold: params.r2Threshold,
+      extrapolationMarginRf: params.rfExtrapolationMargin,
     );
-    final fitValid =
-        fittedCurve != null &&
-        fittedCurve.fitStatus == FitStatus.valid &&
-        fittedCurve.r2 >= params.r2Threshold;
-    final markerLaneIds = <String>[
-      for (final lane in lanes)
-        if (lane.role == LaneRole.marker) lane.laneId,
-    ];
-    final curve = fittedCurve == null
-        ? null
-        : (fitValid
-                  ? fittedCurve
-                  : fittedCurve.copyWith(fitStatus: FitStatus.rejected))
-              .copyWith(markerLaneIds: markerLaneIds);
-    final rfBasisProvisional = lanes.any(
-      (lane) => lane.role == LaneRole.marker && lane.frontSource.isProvisional,
-    );
+    final curve = calibrationResult.curve;
+    final fitValid = curve != null && curve.fitStatus == FitStatus.valid;
+    final rfBasisProvisional = curve?.rfBasisStatus == 'provisional';
 
     var bands = <Band>[];
     for (final band in detected) {
@@ -587,7 +597,7 @@ class DartGelProcessor implements GelProcessor {
       final saturated = band.quantStatus == QuantStatus.saturated;
       final rf = band.rf;
       final candidateSize = rf != null && rf >= 0 && rf <= 1 && fitValid
-          ? curve?.sizeAt(rf)
+          ? curve.sizeAt(rf)
           : null;
       final decision = SizeStatusResolver.resolveSizeStatusDetailed(
         isMarker: false,
@@ -656,7 +666,7 @@ class DartGelProcessor implements GelProcessor {
 
     final laneStatuses = <LaneStatus>[];
     final reasons = <String>{};
-    reasons.addAll(calibrationFitReasons(fittedCurve));
+    reasons.addAll(calibrationFitReasons(curve));
     for (final lane in lanes) {
       final laneBands = bands
           .where((band) => band.laneIndex == lane.index)
@@ -720,7 +730,8 @@ class DartGelProcessor implements GelProcessor {
         bands: bands,
         assayType: assayType,
         effectiveUnit: effectiveUnit,
-        ladderId: ladderId,
+        ladderId: curve?.ladderId,
+        ignoredLadders: calibrationResult.ignored,
         batchId: meta.batch,
         analyzedAt: analyzedAt,
         runReasons: reasons.toList(growable: false),

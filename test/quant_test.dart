@@ -33,6 +33,10 @@ Lane sampleLane({int index = 2}) => Lane(
   role: LaneRole.sample,
   sampleId: 'S001',
   bandCount: 3,
+  centerlinePx: <List<double>>[
+    <double>[15, 0],
+    <double>[15, 100],
+  ],
 );
 
 void main() {
@@ -145,6 +149,10 @@ void main() {
       role: LaneRole.marker,
       sampleId: null,
       bandCount: 1,
+      centerlinePx: <List<double>>[
+        <double>[5, 0],
+        <double>[5, 100],
+      ],
     );
     final sample = sampleLane();
     final bands = <Band>[

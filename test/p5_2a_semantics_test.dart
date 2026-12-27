@@ -25,8 +25,11 @@ void main() {
     expect(fitted.a, closeTo(3.0, 1e-12), reason: 'a 是 Rf=0 的截距');
     expect(fitted.b, closeTo(-2.0, 1e-12), reason: 'b 是负斜率');
     expect(fitted.sizeAt(0.5), closeTo(100.0, 1e-9));
-    expect(fitted.toJson()['a'], closeTo(3.0, 1e-12));
-    expect(fitted.toJson()['b'], closeTo(-2.0, 1e-12));
+    expect(fitted.toJson()['curve_a_log10_size'], closeTo(3.0, 1e-12));
+    expect(
+      fitted.toJson()['curve_b_log10_size_per_rf'],
+      closeTo(-2.0, 1e-12),
+    );
     expect(fitted.toJson()['unit'], 'bp');
   });
 
