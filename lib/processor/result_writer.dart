@@ -84,13 +84,7 @@ class ResultWriter {
       batch: run.batch,
     );
     final dirs = <String>[
-      for (final dir in const <String>[
-        'raw',
-        'annotated',
-        'data',
-        'report',
-        'logs',
-      ])
+      for (final dir in const <String>['raw', 'annot', 'data', 'report'])
         p.join(batchDir, dir),
     ];
     for (final dir in dirs) {
@@ -98,7 +92,7 @@ class ResultWriter {
     }
     final existingNames = <String>[];
     for (final dir in <String>[
-      p.join(batchDir, 'annotated'),
+      p.join(batchDir, 'annot'),
       p.join(batchDir, 'data'),
       p.join(batchDir, 'report'),
     ]) {
@@ -125,7 +119,7 @@ class ResultWriter {
     );
     final annotatedPath = p.join(
       batchDir,
-      'annotated',
+      'annot',
       FileNaming.annotatedFileName(
         run.baseName,
         major: version.major,

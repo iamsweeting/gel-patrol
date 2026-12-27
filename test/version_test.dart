@@ -48,6 +48,12 @@ void main() {
     expect(params.number('r2_threshold'), 0.95);
     expect(params.backgroundWindowPx, 5);
     expect(params.sizeUnit, 'bp');
+    expect(params.rfExtrapolationMargin, 0.05);
+    expect(AnalysisParams.requiredParamKeys, hasLength(7));
+    expect(
+      params.params['rf.extrapolation_margin']!.status,
+      ParamStatus.uncalibrated,
+    );
     expect(params.configSha256, matches(RegExp(r'^[0-9a-f]{16}$')));
     expect(params.allCalibrated, isFalse);
   });
@@ -127,6 +133,24 @@ void main() {
     expect(() => AnalysisParams.loadFromString(bad), throwsFormatException);
   });
 
+  test('缺少 rf.extrapolation_margin 时加载报 CONFIG_MISSING_KEY', () {
+    final missing = originalSource.replaceFirst(
+      '  rf.extrapolation_margin:\n    value: 0.05\n    status: uncalibrated\n    calibration_gel_ids: []\n',
+      '',
+    );
+    expect(missing, isNot(originalSource));
+    expect(
+      () => AnalysisParams.loadFromString(missing),
+      throwsA(
+        isA<FormatException>().having(
+          (error) => error.message.toString(),
+          'message',
+          contains('CONFIG_MISSING_KEY'),
+        ),
+      ),
+    );
+  });
+
   test('status = calibrated 但 calibration_gel_ids 为空时加载抛异常', () {
     final bad = originalSource.replaceFirst(
       'status: uncalibrated',
@@ -154,6 +178,7 @@ void main() {
       frontSource: FrontSource.auto,
       rfBasisProvisional: false,
       r2Threshold: params.r2Threshold,
+      extrapolationMarginRf: 0.05,
     );
     expect(decision.status, SizeStatus.interpolated);
     expect(decision.reasons, isEmpty);
@@ -182,6 +207,7 @@ void main() {
       frontSource: FrontSource.auto,
       rfBasisProvisional: false,
       r2Threshold: params.r2Threshold,
+      extrapolationMarginRf: 0.05,
     );
     expect(status, SizeStatus.interpolated);
     expect(
@@ -193,6 +219,7 @@ void main() {
         frontSource: FrontSource.provisionalBottom,
         rfBasisProvisional: false,
         r2Threshold: params.r2Threshold,
+        extrapolationMarginRf: 0.05,
       ),
       SizeStatus.provisional,
     );
@@ -205,6 +232,7 @@ void main() {
         frontSource: FrontSource.auto,
         rfBasisProvisional: true,
         r2Threshold: params.r2Threshold,
+        extrapolationMarginRf: 0.05,
       ),
       SizeStatus.provisional,
     );
@@ -219,6 +247,7 @@ void main() {
       frontSource: FrontSource.auto,
       rfBasisProvisional: false,
       r2Threshold: 0.95,
+      extrapolationMarginRf: 0.05,
     );
     expect(rejected.status, SizeStatus.notCalculable);
     expect(rejected.reasons, contains(SizeStatusResolver.reasonFitInvalid));
@@ -231,6 +260,7 @@ void main() {
         frontSource: FrontSource.auto,
         rfBasisProvisional: false,
         r2Threshold: 1.0,
+        extrapolationMarginRf: 0.05,
       ),
       SizeStatus.notCalculable,
     );
@@ -243,6 +273,7 @@ void main() {
         frontSource: FrontSource.provisionalBottom,
         rfBasisProvisional: true,
         r2Threshold: 0.95,
+        extrapolationMarginRf: 0.05,
       ),
       SizeStatus.notCalculable,
     );
@@ -258,6 +289,7 @@ void main() {
         frontSource: FrontSource.auto,
         rfBasisProvisional: false,
         r2Threshold: 0.95,
+        extrapolationMarginRf: 0.05,
       );
       expect(decision.status, SizeStatus.notCalculable, reason: 'rf=$rf');
       expect(decision.status.wireName, 'not_calculable');
@@ -298,6 +330,7 @@ void main() {
       frontSource: FrontSource.auto,
       rfBasisProvisional: false,
       r2Threshold: 0.95,
+      extrapolationMarginRf: 0.05,
     );
     expect(size, SizeStatus.interpolated);
     expect(SizeStatus.values.map((value) => value.wireName).toSet(), <String>{
@@ -326,8 +359,10 @@ void main() {
       frontSource: FrontSource.auto,
       rfBasisProvisional: false,
       r2Threshold: 0.95,
+      extrapolationMarginRf: 0.2,
     );
     expect(extrapolated.status, SizeStatus.extrapolated);
+    expect(extrapolated.sizeExtrapolated, isTrue);
     expect(
       extrapolated.reasons,
       contains(SizeStatusResolver.reasonRfOutsideCurve),
@@ -343,5 +378,18 @@ void main() {
       extrapolationMarginRf: 0.05,
     );
     expect(outOfRange, SizeStatus.outOfRange);
+    expect(
+      SizeStatusResolver.resolveSizeStatusDetailed(
+        isMarker: false,
+        rf: 0.9,
+        sizeValue: curve.sizeAt(0.9),
+        curve: curve,
+        frontSource: FrontSource.auto,
+        rfBasisProvisional: false,
+        r2Threshold: 0.95,
+        extrapolationMarginRf: 0.05,
+      ).sizeExtrapolated,
+      isFalse,
+    );
   });
 }

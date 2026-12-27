@@ -4,11 +4,17 @@ import 'models/lane.dart';
 
 /// Result of the size-status decision, including traceable reasons.
 class SizeStatusDecision {
-  SizeStatusDecision(this.status, List<String> reasons)
-    : reasons = List<String>.unmodifiable(reasons);
+  SizeStatusDecision(
+    this.status,
+    List<String> reasons, {
+    this.sizeExtrapolated = false,
+  }) : reasons = List<String>.unmodifiable(reasons);
 
   final SizeStatus status;
   final List<String> reasons;
+
+  /// True only when a numeric size comes from outside the anchor Rf range.
+  final bool sizeExtrapolated;
 }
 
 /// Result of the separate quantitation-reliability decision.
@@ -49,9 +55,8 @@ class SizeStatusResolver {
   ///
   /// `r2Threshold` and [CalibrationCurve.fitStatus] decide fit validity;
   /// parameter calibration status is deliberately not a parameter here.
-  /// [extrapolationMarginRf] defaults to infinity when config has no margin,
-  /// so any mathematically available extrapolated value reports `extrapolated`
-  /// rather than inventing a hidden numeric threshold.
+  /// [extrapolationMarginRf] is required and comes from
+  /// `rf.extrapolation_margin` in config/algorithm.yaml.
   static SizeStatusDecision resolveSizeStatusDetailed({
     required bool isMarker,
     required double rf,
@@ -60,7 +65,7 @@ class SizeStatusResolver {
     required FrontSource frontSource,
     required bool rfBasisProvisional,
     required double r2Threshold,
-    double extrapolationMarginRf = double.infinity,
+    required double extrapolationMarginRf,
   }) {
     if (isMarker) {
       return SizeStatusDecision(SizeStatus.notApplicable, const <String>[]);
@@ -83,18 +88,17 @@ class SizeStatusResolver {
         reasonRfInvalid,
       ]);
     }
-    if (sizeValue == null || !sizeValue.isFinite || sizeValue <= 0) {
-      return SizeStatusDecision(SizeStatus.notCalculable, const <String>[
-        reasonSizeMissing,
-      ]);
-    }
     final extrapolated = curve.isExtrapolated(rf);
     if (extrapolated &&
-        extrapolationMarginRf.isFinite &&
         (rf < curve.rfMin - extrapolationMarginRf ||
             rf > curve.rfMax + extrapolationMarginRf)) {
       return SizeStatusDecision(SizeStatus.outOfRange, const <String>[
         reasonRfOutOfRange,
+      ]);
+    }
+    if (sizeValue == null || !sizeValue.isFinite || sizeValue <= 0) {
+      return SizeStatusDecision(SizeStatus.notCalculable, const <String>[
+        reasonSizeMissing,
       ]);
     }
     final provisionalReasons = <String>[
@@ -102,12 +106,16 @@ class SizeStatusResolver {
       if (rfBasisProvisional) reasonRfBasisProvisional,
     ];
     if (provisionalReasons.isNotEmpty) {
-      return SizeStatusDecision(SizeStatus.provisional, provisionalReasons);
+      return SizeStatusDecision(
+        SizeStatus.provisional,
+        provisionalReasons,
+        sizeExtrapolated: extrapolated,
+      );
     }
     if (extrapolated) {
       return SizeStatusDecision(SizeStatus.extrapolated, const <String>[
         reasonRfOutsideCurve,
-      ]);
+      ], sizeExtrapolated: true);
     }
     return SizeStatusDecision(SizeStatus.interpolated, const <String>[]);
   }
@@ -120,7 +128,7 @@ class SizeStatusResolver {
     required FrontSource frontSource,
     required bool rfBasisProvisional,
     required double r2Threshold,
-    double extrapolationMarginRf = double.infinity,
+    required double extrapolationMarginRf,
   }) => resolveSizeStatusDetailed(
     isMarker: isMarker,
     rf: rf,

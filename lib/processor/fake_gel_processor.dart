@@ -262,19 +262,24 @@ class FakeGelProcessor implements GelProcessor {
       if (lane.role == LaneRole.empty) continue;
       final belowLoq = band.quantStatus == QuantStatus.belowLoq;
       final saturated = band.quantStatus == QuantStatus.saturated;
-      final sizeValue = band.rf >= 0 && band.rf <= 1 && fitValid
+      final candidateSize = band.rf >= 0 && band.rf <= 1 && fitValid
           ? curve?.sizeAt(band.rf)
           : null;
       final decision = SizeStatusResolver.resolveSizeStatusDetailed(
         isMarker: false,
         rf: band.rf,
-        sizeValue: sizeValue,
+        sizeValue: candidateSize,
         curve: curve,
         frontSource: lane.frontSource,
         rfBasisProvisional: rfBasisProvisional,
         r2Threshold: params.r2Threshold,
-        extrapolationMarginRf: params.extrapolationMarginRf,
+        extrapolationMarginRf: params.rfExtrapolationMargin,
       );
+      final sizeIsUsable =
+          decision.status == SizeStatus.interpolated ||
+          decision.status == SizeStatus.extrapolated ||
+          decision.status == SizeStatus.provisional;
+      final sizeValue = sizeIsUsable ? candidateSize : null;
       final quantDecision = SizeStatusResolver.resolveQuantStatusDetailed(
         isMarker: false,
         areaAu: band.areaAu,
@@ -290,6 +295,7 @@ class FakeGelProcessor implements GelProcessor {
           sizeValue: sizeValue,
           unit: params.sizeUnit,
           sizeStatus: decision.status,
+          sizeExtrapolated: decision.sizeExtrapolated,
           quantStatus: quantDecision.status,
           relativePercent: null,
           statusReasons: reasons,

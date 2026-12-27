@@ -85,11 +85,13 @@ void main() {
     expect(run.overallStatus, LaneStatus.ok);
 
     final dir = batchDir(appHome);
-    for (final sub in <String>['raw', 'annotated', 'data', 'report', 'logs']) {
+    for (final sub in <String>['raw', 'annot', 'data', 'report']) {
       expect(await Directory(p.join(dir, sub)).exists(), isTrue, reason: sub);
     }
+    expect(await Directory(p.join(dir, 'annotated')).exists(), isFalse);
+    expect(await Directory(p.join(dir, 'logs')).exists(), isFalse);
     final annotated = File(
-      p.join(dir, 'annotated', 'ANNOT_${base}_v0.1_r0001.png'),
+      p.join(dir, 'annot', 'ANNOT_${base}_v0.1_r0001.png'),
     );
     final json = File(p.join(dir, 'data', 'DATA_${base}_v0.1_r0001.json'));
     final csv = File(p.join(dir, 'data', 'DATA_${base}_v0.1_r0001.csv'));
@@ -189,7 +191,7 @@ void main() {
     },
   );
 
-  test('rf 超出锚点但在 [0,1] 内时 sizeStatus 为 extrapolated', () async {
+  test('rf 超出锚点但在 [0,1] 内时按外推余量判 extrapolated 或 out_of_range', () async {
     final appHome = await tempAppHome();
     final run = await analyzeWith(appHome);
     final curve = run.calibration!;
@@ -198,10 +200,12 @@ void main() {
     );
     expect(outside.rf, greaterThan(curve.rfMax));
     expect(outside.rf, lessThanOrEqualTo(1));
-    expect(outside.sizeStatus, SizeStatus.extrapolated);
+    expect(outside.rf, greaterThan(curve.rfMax + 0.05));
+    expect(outside.sizeStatus, SizeStatus.outOfRange);
     expect(outside.quantStatus, QuantStatus.valid);
-    expect(outside.sizeValue, isNotNull);
-    expect(outside.statusReasons, contains('rf_outside_curve'));
+    expect(outside.sizeValue, isNull);
+    expect(outside.sizeExtrapolated, isFalse);
+    expect(outside.statusReasons, contains('rf_out_of_range'));
     expect(
       run.bands
           .where((band) => band.laneIndex == 3 && band.rf < curve.rfMax)
@@ -209,6 +213,30 @@ void main() {
           .sizeStatus,
       SizeStatus.interpolated,
     );
+
+    // Move the same band to rf=0.82, inside the 0.05 margin above rfMax=0.80.
+    final withinMarginHome = await tempAppHome();
+    final fixture = await editedFixture(withinMarginHome, (data) {
+      final lanes = data['lanes'] as List<dynamic>;
+      final bands =
+          (lanes[2] as Map<String, dynamic>)['bands'] as List<dynamic>;
+      final band = bands[1] as Map<String, dynamic>;
+      band['y_top_px'] = 423.0;
+      band['y_bottom_px'] = 433.0;
+      band['y_center_px'] = 428.0;
+    });
+    final extrapolatedRun = await analyzeWith(
+      withinMarginHome,
+      fixtureFilePath: fixture,
+    );
+    final extrapolatedBand = extrapolatedRun.bands.firstWhere(
+      (band) => band.laneIndex == 3 && band.rf > curve.rfMax,
+    );
+    expect(extrapolatedBand.rf, closeTo(0.82, 1e-12));
+    expect(extrapolatedBand.sizeStatus, SizeStatus.extrapolated);
+    expect(extrapolatedBand.sizeValue, isNotNull);
+    expect(extrapolatedBand.sizeExtrapolated, isTrue);
+    expect(extrapolatedBand.statusReasons, contains('rf_outside_curve'));
   });
 
   test('同 lane 内 relativePercent 合计 100', () async {
@@ -384,6 +412,13 @@ void main() {
     final appHome = await tempAppHome();
     final fixtureFile = await editedFixture(appHome, (fixture) {
       fixture['front_source'] = 'provisional_bottom';
+      final lanes = fixture['lanes'] as List<dynamic>;
+      final bands =
+          (lanes[2] as Map<String, dynamic>)['bands'] as List<dynamic>;
+      final band = bands[1] as Map<String, dynamic>;
+      band['y_top_px'] = 423.0;
+      band['y_bottom_px'] = 433.0;
+      band['y_center_px'] = 428.0;
     });
     final run = await analyzeWith(appHome, fixtureFilePath: fixtureFile);
     for (final lane in run.lanes) {
@@ -450,4 +485,71 @@ void main() {
       '100.0',
     );
   });
+
+  test(
+    '外推余量：锚点 [0.30,0.80]、margin 0.05 时 rf=0.86 为 out_of_range 且 sizeValue=null、size_extrapolated=false；rf=0.82 为 extrapolated',
+    () async {
+      void setAnchorRange(Map<String, dynamic> data) {
+        final lanes = data['lanes'] as List<dynamic>;
+        final markerBands =
+            (lanes[0] as Map<String, dynamic>)['bands'] as List<dynamic>;
+        final centers = <double>[220, 270, 320, 370, 420];
+        for (var i = 0; i < markerBands.length; i++) {
+          final band = markerBands[i] as Map<String, dynamic>;
+          band['y_top_px'] = centers[i] - 5;
+          band['y_bottom_px'] = centers[i] + 5;
+          band['y_center_px'] = centers[i];
+        }
+      }
+
+      void setOuterSampleBand(Map<String, dynamic> data, double yCenter) {
+        final lanes = data['lanes'] as List<dynamic>;
+        final sampleBands =
+            (lanes[2] as Map<String, dynamic>)['bands'] as List<dynamic>;
+        final band = sampleBands[1] as Map<String, dynamic>;
+        band['y_top_px'] = yCenter - 5;
+        band['y_bottom_px'] = yCenter + 5;
+        band['y_center_px'] = yCenter;
+      }
+
+      final outsideHome = await tempAppHome();
+      final outsideFixture = await editedFixture(outsideHome, (data) {
+        setAnchorRange(data);
+        setOuterSampleBand(data, 444); // rf = (444-100)/400 = 0.86
+      });
+      final outsideRun = await analyzeWith(
+        outsideHome,
+        fixtureFilePath: outsideFixture,
+      );
+      final outsideCurve = outsideRun.calibration!;
+      expect(outsideCurve.rfMin, closeTo(0.30, 1e-12));
+      expect(outsideCurve.rfMax, closeTo(0.80, 1e-12));
+      final outside = outsideRun.bands.firstWhere(
+        (band) => band.laneIndex == 3 && band.rf > 0.8,
+      );
+      expect(outside.rf, closeTo(0.86, 1e-12));
+      expect(outside.sizeStatus, SizeStatus.outOfRange);
+      expect(outside.sizeValue, isNull);
+      expect(outside.sizeExtrapolated, isFalse);
+      expect(outside.statusReasons, contains('rf_out_of_range'));
+
+      final insideHome = await tempAppHome();
+      final insideFixture = await editedFixture(insideHome, (data) {
+        setAnchorRange(data);
+        setOuterSampleBand(data, 428); // rf = 0.82, inside the 0.05 margin
+      });
+      final insideRun = await analyzeWith(
+        insideHome,
+        fixtureFilePath: insideFixture,
+      );
+      final inside = insideRun.bands.firstWhere(
+        (band) => band.laneIndex == 3 && band.rf > 0.8,
+      );
+      expect(inside.rf, closeTo(0.82, 1e-12));
+      expect(inside.sizeStatus, SizeStatus.extrapolated);
+      expect(inside.sizeValue, isNotNull);
+      expect(inside.sizeExtrapolated, isTrue);
+      expect(inside.statusReasons, contains('rf_outside_curve'));
+    },
+  );
 }

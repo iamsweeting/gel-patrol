@@ -73,6 +73,7 @@ class Band {
     required this.sizeStatus,
     required this.quantStatus,
     required this.relativePercent,
+    this.sizeExtrapolated = false,
     this.markerKnownSize,
     List<String> statusReasons = const <String>[],
   }) : statusReasons = List<String>.unmodifiable(statusReasons) {
@@ -114,6 +115,10 @@ class Band {
   final QuantStatus quantStatus;
   final double? relativePercent;
 
+  /// True only when a numeric sample size comes from outside the anchor Rf
+  /// range (including provisional results that are numerically extrapolated).
+  final bool sizeExtrapolated;
+
   /// Known marker value used only to fit the curve. Never a sample size.
   final double? markerKnownSize;
 
@@ -133,6 +138,7 @@ class Band {
     SizeStatus? sizeStatus,
     QuantStatus? quantStatus,
     Object? relativePercent = _unsetBand,
+    bool? sizeExtrapolated,
     Object? markerKnownSize = _unsetBand,
     List<String>? statusReasons,
   }) => Band(
@@ -152,6 +158,7 @@ class Band {
     relativePercent: identical(relativePercent, _unsetBand)
         ? this.relativePercent
         : relativePercent as double?,
+    sizeExtrapolated: sizeExtrapolated ?? this.sizeExtrapolated,
     markerKnownSize: identical(markerKnownSize, _unsetBand)
         ? this.markerKnownSize
         : markerKnownSize as double?,
@@ -171,6 +178,7 @@ class Band {
     'size_status': sizeStatus.wireName,
     'quant_status': quantStatus.wireName,
     'relative_percent': relativePercent,
+    'size_extrapolated': sizeExtrapolated,
     if (markerKnownSize != null) 'marker_known_size': markerKnownSize,
     if (statusReasons.isNotEmpty) 'status_reasons': statusReasons,
   };
@@ -188,6 +196,7 @@ class Band {
     sizeStatus: sizeStatusFromWire(json['size_status'] as String),
     quantStatus: quantStatusFromWire(json['quant_status'] as String),
     relativePercent: (json['relative_percent'] as num?)?.toDouble(),
+    sizeExtrapolated: (json['size_extrapolated'] as bool?) ?? false,
     markerKnownSize: (json['marker_known_size'] as num?)?.toDouble(),
     statusReasons:
         ((json['status_reasons'] as List<Object?>?) ?? const <Object?>[])

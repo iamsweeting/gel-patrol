@@ -25,3 +25,7 @@ params:
     value: "bp"
     status: uncalibrated
     calibration_gel_ids: []
+  rf.extrapolation_margin:
+    value: 0.05
+    status: uncalibrated
+    calibration_gel_ids: []

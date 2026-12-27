@@ -88,6 +88,7 @@ class AnalysisParams {
     'background_window_px',
     'r2_threshold',
     'size_unit',
+    'rf.extrapolation_margin',
   ];
 
   final String algoVersion;
@@ -165,7 +166,9 @@ class AnalysisParams {
     }
     for (final required in requiredParamKeys) {
       if (!plugin.containsKey(required)) {
-        throw FormatException('Missing required parameter: $required');
+        throw FormatException(
+          'CONFIG_MISSING_KEY: Missing required parameter: $required',
+        );
       }
     }
     final canonical = canonicalizeConfig(map);
@@ -223,14 +226,26 @@ class AnalysisParams {
 
   int get backgroundWindowPx => number('background_window_px').round();
 
-  /// Optional extrapolation margin from config. If the key is absent, any Rf
-  /// in [0, 1] outside the anchor interval is reported as extrapolated; there
-  /// is no hidden numeric default in Dart code.
-  double get extrapolationMarginRf {
-    final value = params['extrapolation_margin_rf']?.value;
-    if (value is num && value >= 0) return value.toDouble();
-    return double.infinity;
+  /// Required extrapolation margin from `rf.extrapolation_margin`. A missing
+  /// key is a configuration error; Dart never falls back to infinity.
+  double get rfExtrapolationMargin {
+    final entry = params['rf.extrapolation_margin'];
+    if (entry == null) {
+      throw const FormatException(
+        'CONFIG_MISSING_KEY: rf.extrapolation_margin is required',
+      );
+    }
+    final value = entry.value;
+    if (value is! num || !value.isFinite || value < 0) {
+      throw FormatException(
+        'CONFIG_INVALID_VALUE: rf.extrapolation_margin must be a finite number >= 0',
+      );
+    }
+    return value.toDouble();
   }
+
+  /// Backward-compatible name used by callers of the stage-2 resolver.
+  double get extrapolationMarginRf => rfExtrapolationMargin;
 
   /// Sorted plain representation used for canonical text / comparisons.
   Map<String, Object?> toCanonicalMap() {

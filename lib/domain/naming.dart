@@ -8,7 +8,7 @@ enum ArtifactKind { raw, annot, dataJson, dataCsv, report }
 extension ArtifactKindInfo on ArtifactKind {
   String get directoryName => switch (this) {
     ArtifactKind.raw => 'raw',
-    ArtifactKind.annot => 'annotated',
+    ArtifactKind.annot => 'annot',
     ArtifactKind.dataJson || ArtifactKind.dataCsv => 'data',
     ArtifactKind.report => 'report',
   };
