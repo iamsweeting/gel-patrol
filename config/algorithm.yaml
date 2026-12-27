@@ -46,7 +46,7 @@ params:
     status: uncalibrated
     calibration_gel_ids: []
   lane.min_width_ratio:
-    value: 0.015
+    value: 0.03
     status: uncalibrated
     calibration_gel_ids: []
   lane.profile_smooth_px:
