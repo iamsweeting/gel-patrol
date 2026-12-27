@@ -29,3 +29,83 @@ params:
     value: 0.05
     status: uncalibrated
     calibration_gel_ids: []
+  image.rectified_max_width_px:
+    value: 1200
+    status: uncalibrated
+    calibration_gel_ids: []
+  image.gray8.weights_rgb:
+    value: [0.299, 0.587, 0.114]
+    status: uncalibrated
+    calibration_gel_ids: []
+  image.polarity:
+    value: auto
+    status: uncalibrated
+    calibration_gel_ids: []
+  lane.count_hint:
+    value: null
+    status: uncalibrated
+    calibration_gel_ids: []
+  lane.min_width_ratio:
+    value: 0.03
+    status: uncalibrated
+    calibration_gel_ids: []
+  lane.profile_smooth_px:
+    value: 3
+    status: uncalibrated
+    calibration_gel_ids: []
+  lane.separation_ratio:
+    value: 0.35
+    status: uncalibrated
+    calibration_gel_ids: []
+  lane.boundary_expand_ratio:
+    value: 0.10
+    status: uncalibrated
+    calibration_gel_ids: []
+  band.threshold_sigma:
+    value: 3.0
+    status: uncalibrated
+    calibration_gel_ids: []
+  band.min_height_px:
+    value: 3
+    status: uncalibrated
+    calibration_gel_ids: []
+  band.merge_gap_px:
+    value: 2
+    status: uncalibrated
+    calibration_gel_ids: []
+  band.loq_snr:
+    value: 10.0
+    status: uncalibrated
+    calibration_gel_ids: []
+  band.saturation_gray8:
+    value: 250
+    status: uncalibrated
+    calibration_gel_ids: []
+  band.integration_halfwidth_fwhm:
+    value: 1.5
+    status: uncalibrated
+    calibration_gel_ids: []
+  rf.min_span_px:
+    value: 20
+    status: uncalibrated
+    calibration_gel_ids: []
+  quality.min_score:
+    value: 0.55
+    status: uncalibrated
+    calibration_gel_ids: []
+  quality.warn_score:
+    value: 0.75
+    status: uncalibrated
+    calibration_gel_ids: []
+  quality.blur_laplacian_min:
+    value: 30.0
+    status: uncalibrated
+    calibration_gel_ids: []
+  quality.background_cv_max:
+    value: 0.25
+    status: uncalibrated
+    calibration_gel_ids: []
+  quality.saturation_fraction_max:
+    value: 0.02
+    status: uncalibrated
+    calibration_gel_ids: []

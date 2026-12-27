@@ -40,8 +40,13 @@ class ParamValue {
     required this.status,
     required List<String> calibrationGelIds,
   }) : calibrationGelIds = List<String>.unmodifiable(calibrationGelIds) {
-    if (value is! num && value is! String) {
-      throw FormatException('Parameter value must be num or String');
+    final isNumberList =
+        value is List<Object?> &&
+        (value as List<Object?>).every((element) => element is num);
+    if (value is! num && value is! String && value != null && !isNumberList) {
+      throw const FormatException(
+        'Parameter value must be num, String, a numeric list or null',
+      );
     }
     if (status == ParamStatus.calibrated && calibrationGelIds.isEmpty) {
       throw FormatException(
@@ -61,7 +66,7 @@ class ParamValue {
     }
   }
 
-  final Object value;
+  final Object? value;
   final ParamStatus status;
   final List<String> calibrationGelIds;
 
@@ -89,6 +94,26 @@ class AnalysisParams {
     'r2_threshold',
     'size_unit',
     'rf.extrapolation_margin',
+    'image.rectified_max_width_px',
+    'image.gray8.weights_rgb',
+    'image.polarity',
+    'lane.count_hint',
+    'lane.min_width_ratio',
+    'lane.profile_smooth_px',
+    'lane.separation_ratio',
+    'lane.boundary_expand_ratio',
+    'band.threshold_sigma',
+    'band.min_height_px',
+    'band.merge_gap_px',
+    'band.loq_snr',
+    'band.saturation_gray8',
+    'band.integration_halfwidth_fwhm',
+    'rf.min_span_px',
+    'quality.min_score',
+    'quality.warn_score',
+    'quality.blur_laplacian_min',
+    'quality.background_cv_max',
+    'quality.saturation_fraction_max',
   ];
 
   final String algoVersion;
@@ -159,7 +184,7 @@ class AnalysisParams {
         ids.add(id);
       }
       plugin[key] = ParamValue(
-        value: valueMap['value'] as Object,
+        value: valueMap['value'],
         status: status,
         calibrationGelIds: ids,
       );
@@ -225,6 +250,33 @@ class AnalysisParams {
   double get r2Threshold => number('r2_threshold');
 
   int get backgroundWindowPx => number('background_window_px').round();
+
+  int intValue(String key) => number(key).round();
+
+  String textValue(String key) {
+    final value = params[key]?.value;
+    if (value is! String) {
+      throw StateError('Parameter $key is not a string');
+    }
+    return value;
+  }
+
+  List<double> numberList(String key) {
+    final value = params[key]?.value;
+    if (value is! List<Object?> || value.any((item) => item is! num)) {
+      throw StateError('Parameter $key is not a numeric list');
+    }
+    return value
+        .map((item) => (item as num).toDouble())
+        .toList(growable: false);
+  }
+
+  int? nullableInt(String key) {
+    final value = params[key]?.value;
+    if (value == null) return null;
+    if (value is! num) throw StateError('Parameter $key is not numeric/null');
+    return value.round();
+  }
 
   /// Required extrapolation margin from `rf.extrapolation_margin`. A missing
   /// key is a configuration error; Dart never falls back to infinity.

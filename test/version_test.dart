@@ -49,7 +49,7 @@ void main() {
     expect(params.backgroundWindowPx, 5);
     expect(params.sizeUnit, 'bp');
     expect(params.rfExtrapolationMargin, 0.05);
-    expect(AnalysisParams.requiredParamKeys, hasLength(7));
+    expect(AnalysisParams.requiredParamKeys, hasLength(27));
     expect(
       params.params['rf.extrapolation_margin']!.status,
       ParamStatus.uncalibrated,
