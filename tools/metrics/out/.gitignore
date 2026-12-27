@@ -1,0 +1,4 @@
+# Generated batch artifacts are reproducible; only the summary table is kept.
+*
+!metrics.csv
+!.gitignore

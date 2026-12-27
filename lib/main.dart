@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 
-/// Placeholder entry point for stage 2. Real capture / analysis UI is not part
-/// of this stage; the domain and processor layers are plain Dart and carry the
-/// actual contracts and tests.
+import 'ui/gel_patrol_page.dart';
+
+/// App build version; algorithm version lives in config/algorithm.yaml.
 const String kAppDisplayVersion = '0.1.0+1';
 
 void main() => runApp(const GelPatrolApp());
 
+/// Stage-3 minimal single-page entry: pick one image, run the real
+/// DartGelProcessor and show key metrics plus artifact paths.
 class GelPatrolApp extends StatelessWidget {
   const GelPatrolApp({super.key});
 
@@ -14,21 +16,12 @@ class GelPatrolApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'GelPatrol',
-      home: Scaffold(
-        appBar: AppBar(title: const Text('GelPatrol')),
-        body: const Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Text('GelPatrol', style: TextStyle(fontSize: 28)),
-              SizedBox(height: 12),
-              Text('阶段二'),
-              SizedBox(height: 8),
-              Text('版本 $kAppDisplayVersion'),
-            ],
-          ),
-        ),
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF1565C0)),
+        useMaterial3: true,
       ),
+      home: const GelPatrolPage(),
     );
   }
 }
