@@ -62,3 +62,25 @@ Get-ChildItem $dst | Select-Object Name, Length
 | L05 | yamaybio 产品页，预染蛋白 ladder 稳定性图，无明确许可 |
 
 只用于本地算法调试与回归。**不得用作专利附图、不得在对外材料中作为实验证据**——专利要的是你自己拍的原图和自己跑出的数据。若要在论文/报告里引用 L01–L03，按对应的 CC 许可署名。
+
+## 扩展夹具（2026-12-28 入库，不参与 CI 回归）
+
+### Q01 `RAW_GT-LAB_Q01_20261228_090000.jpg`（696×1244）
+- 来源：Biotium 技术页 `Overloaded Lanes`，https://biotium.com/tech-tips-protocols/eight-things-to-keep-in-mind-for-optimal-gel-staining-with-gelred-and-gelgreen/
+- 处理：原图 870×1413，裁到凝胶区（x 172–868、y 58–1302），去掉左侧 Size(bp) 刻度、顶部标题、底部 µg/lane 标注；未调色未缩放
+- 已知真值：1 kb DNA Ladder（Invitrogen），从左到右 2 / 1 / 0.5 / 0.2 / 0.1 µg 上样，装载量比 20:10:5:2:1
+- 用途：跨道 area_au 线性度，只用 lane 3–5（5:2:1）；lane 1–2 饱和，不属线性区
+- 陷阱：五道同一条 ladder，没有 sample 道，角色可能全判 marker，relative_percent 无意义；带集与内置 ladder_1kb 不一致，不得用于 size 精度
+
+### N01 `RAW_GT-LAB_N01_20261228_090500.jpg`（800×625）
+- 来源：小木虫帖「PCR后跑电泳，整个泳道都很亮」，http://mob.muchong.com/t-4814124-1-authorid-1337860
+- 现象：整块胶板过曝发亮，中间两道冲成白条，ladder 极淡，胶体略旋转，左上角有板外高光斑
+- 用途：压 exposure、contrast；预期 calibration 被拒、gate 落 reject 属正常结果
+- 许可：论坛用户上传，无许可声明
+
+### N02 `RAW_GT-LAB_N02_20261228_091000.jpg`（1914×1090）
+- 来源：iGEM 2017 Calgary wiki Figure 4，http://2017.igem.org/wiki/index.php?oldid=385431&title=Team%3ACalgary%2FResults
+- 现象：考马斯 SDS-PAGE，胶体不规则有撕裂与气泡，胶面两处明显白色镜面反光，底部极深前沿带
+- 用途：压 glare、geometry；非矩形胶体允许 GEOMETRY_FALLBACK
+- 陷阱：顶部白色标签框会被算进 glare_fraction，属标签污染而非胶面眩光，报告须单独说明
+- 许可：iGEM wiki 通常 CC BY-SA 4.0，引用前确认页脚
