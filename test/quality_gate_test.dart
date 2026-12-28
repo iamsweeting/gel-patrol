@@ -34,7 +34,7 @@ void main() {
     expect(c['exposure']!, lessThan(20));
     expect(c['glare'], 0.0);
     expect(c['geometry'], 0.0);
-    expect(c['resolution']!, closeTo((300 - 150) / (600 - 150) * 100, 1e-9));
+    expect(c['resolution'], 0.0);
     expect(m['front_detectability'], 'absent');
     expect(
       report.checks.where((check) => check.code == 'EXPOSURE').single.passed,
@@ -52,6 +52,13 @@ void main() {
       report.checks.where((check) => check.code == 'FRONT_ABSENT').single.passed,
       isTrue,
     );
+    final resolutionCheck = report.checks
+        .where((check) => check.code == 'RESOLUTION_UNMEASURABLE')
+        .single;
+    expect(resolutionCheck.severity, 'warning');
+    expect(resolutionCheck.passed, isFalse);
+    expect(resolutionCheck.valueNumber, 0);
+    expect(resolutionCheck.thresholdNumber, 0);
   });
 
   test('L02 主力图：新口径 score≥80 但 front=absent 封顶 warn，warnings_acknowledged=true', () {

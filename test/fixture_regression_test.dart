@@ -902,7 +902,7 @@ void main() {
       l01: 97.98212147697441,
       l02: 98.88360301167457,
       l03: 84.05312523273511,
-      l04: 41.352919630447765,
+      l04: 38.01958629711443, // E3 归零 resolution
       l05: 95.66972708563853,
     };
     const expectedGate = <String, String>{
@@ -1161,7 +1161,7 @@ void main() {
       l01: 97.98212147697441,
       l02: 98.88360301167457,
       l03: 84.05312523273511,
-      l04: 41.352919630447765,
+      l04: 38.01958629711443, // E3 归零 resolution
       l05: 95.66972708563853,
     };
     const expectedGate = <String, String>{
@@ -1197,7 +1197,11 @@ void main() {
         expect(veto.valueNumber, closeTo(contrast, 1e-12), reason: name);
         expect(veto.thresholdNumber, 70, reason: name);
         expect(veto.message, isNotEmpty, reason: name);
-        expect(quality.checks.last.code, 'CONTRAST_VETO', reason: name);
+        expect(
+          quality.checks.last.code,
+          name == l04 ? 'RESOLUTION_UNMEASURABLE' : 'CONTRAST_VETO',
+          reason: name,
+        );
       }
       expect(
         quality.warningsAcknowledged,
@@ -1273,8 +1277,9 @@ void main() {
             'f143405d19760fbb0d9ac94f6c9d24ee102d2c3449d92e68ce4c8dcd3784bc6b',
         'calibration':
             '74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b',
+        // E3 归零 resolution；仅 L04 的 quality 块变化。
         'quality':
-            'c78ee852d6e4a14999be886b72769635e61425f1621645dae26dad9859ac5e3e',
+            '0c60758051a057da822acf69c2d34a574710cb485db2e9b812a78e18bc4cc583',
       },
       l05: <String, String>{
         'lanes':
@@ -1426,6 +1431,18 @@ void main() {
           reason: name,
         );
       }
+    }
+  });
+
+  test('P5-2e E3 非几何回退四图：无 RESOLUTION_UNMEASURABLE，resolution 分项不变', () {
+    for (final name in <String>[l01, l02, l03, l05]) {
+      final quality = runs[name]!.quality!;
+      expect(
+        quality.checks.any((c) => c.code == 'RESOLUTION_UNMEASURABLE'),
+        isFalse,
+        reason: name,
+      );
+      expect(quality.components['resolution'], greaterThan(0), reason: name);
     }
   });
 }

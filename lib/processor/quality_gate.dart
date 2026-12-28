@@ -254,9 +254,10 @@ QualityReport scoreQuality(RectifiedImage r, AnalysisParams p) {
       'CONFIG_INVALID_VALUE: quality.resolution_full_px must exceed zero',
     );
   }
-  final resolution = _clamp100(
-    (gelShortSidePx - resZero) / (resFull - resZero) * 100.0,
-  );
+  final isGeometryFallback = r.isFallback || r.quad == null;
+  final resolution = isGeometryFallback
+      ? 0.0
+      : _clamp100((gelShortSidePx - resZero) / (resFull - resZero) * 100.0);
 
   final weights = <String, double>{
     'sharpness': p.number('quality.weights.sharpness'),
@@ -333,6 +334,19 @@ QualityReport scoreQuality(RectifiedImage r, AnalysisParams p) {
         thresholdNumber: kContrastVetoThreshold,
         message: 'contrast ${contrast.toStringAsFixed(2)} is below 70; '
             'gate is at least warn',
+      ),
+    );
+  }
+  if (isGeometryFallback) {
+    checks.add(
+      QualityCheck(
+        code: 'RESOLUTION_UNMEASURABLE',
+        severity: 'warning',
+        passed: false,
+        valueNumber: 0,
+        thresholdNumber: 0,
+        message: 'geometry fallback (gel_area_fraction=0); '
+            'resolution is unmeasurable and scored 0',
       ),
     );
   }
