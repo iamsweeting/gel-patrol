@@ -367,6 +367,106 @@ _SplitAttempt _attemptLaneSplit(
   );
 }
 
+bool _widthInOriginalBand(double width, double median) =>
+    width >= kLaneMinWidthRatio * median &&
+    width <= kLaneMaxWidthRatio * median;
+
+/// Apply the balance gate after the normal valley/empty-half split gate.
+///
+/// Both first-level children must be within [0.5, 1.6] x the original median.
+/// A child above 1.6 x may be split one more time (maximum two split levels,
+/// no recursion); the resulting grandchildren must all be inside the band.
+/// Any failure, including a depth-2 child still outside the band, rejects the
+/// whole split so the caller restores the original parent lane.
+_SplitAttempt _attemptBalancedLaneSplit(
+  LaneBounds parent,
+  double median,
+  List<double> smoothed,
+  RectifiedImage r,
+  AnalysisParams p,
+) {
+  final first = _attemptLaneSplit(parent, smoothed, r, p);
+  if (first.children == null) return first;
+  var children = List<_PostLane>.from(first.children!);
+  final belowLower = children.where(
+    (child) => child.xRight - child.xLeft < kLaneMinWidthRatio * median,
+  );
+  if (belowLower.isNotEmpty) {
+    final child = belowLower.first;
+    final width = child.xRight - child.xLeft;
+    return _SplitAttempt.failure(
+      'balance gate: child [${child.xLeft},${child.xRight}] '
+      'width=${width.toStringAsFixed(3)} '
+      'ratio=${(width / median).toStringAsFixed(3)} < '
+      '$kLaneMinWidthRatio x median ${median.toStringAsFixed(3)}',
+      first.valleyRatio,
+      first.valleyX,
+    );
+  }
+  final overUpper = <_PostLane>[
+    for (final child in children)
+      if (child.xRight - child.xLeft > kLaneMaxWidthRatio * median) child,
+  ];
+  if (overUpper.isEmpty) return first;
+  for (final over in overUpper) {
+    final overWidth = over.xRight - over.xLeft;
+    final overRatio = overWidth / median;
+    final child = LaneBounds(
+      index: 1,
+      xLeft: over.xLeft,
+      xRight: over.xRight,
+      xCenter: over.xCenter,
+      peakHeight: over.peakHeight,
+      peakWidthPx: over.peakWidth,
+    );
+    final second = _attemptLaneSplit(child, smoothed, r, p);
+    if (second.children == null) {
+      return _SplitAttempt.failure(
+        'balance gate: child [${over.xLeft},${over.xRight}] '
+        'width=${overWidth.toStringAsFixed(3)} '
+        'ratio=${overRatio.toStringAsFixed(3)} > $kLaneMaxWidthRatio; '
+        'depth-2 split failed: ${second.failureMessage}',
+        first.valleyRatio,
+        first.valleyX,
+      );
+    }
+    final grandchildren = second.children!;
+    final outOfBand = grandchildren.where(
+      (grandchild) =>
+          !_widthInOriginalBand(grandchild.xRight - grandchild.xLeft, median),
+    );
+    if (outOfBand.isNotEmpty) {
+      final bad = outOfBand.first;
+      final width = bad.xRight - bad.xLeft;
+      return _SplitAttempt.failure(
+        'balance gate: depth-2 child [${bad.xLeft},${bad.xRight}] '
+        'width=${width.toStringAsFixed(3)} '
+        'ratio=${(width / median).toStringAsFixed(3)} outside '
+        '[$kLaneMinWidthRatio,$kLaneMaxWidthRatio]; split rolled back',
+        first.valleyRatio,
+        first.valleyX,
+      );
+    }
+    final index = children.indexOf(over);
+    children = <_PostLane>[
+      ...children.sublist(0, index),
+      ...grandchildren,
+      ...children.sublist(index + 1),
+    ];
+  }
+  if (children.any(
+    (child) => !_widthInOriginalBand(child.xRight - child.xLeft, median),
+  )) {
+    return _SplitAttempt.failure(
+      'balance gate: child widths remain outside '
+      '[$kLaneMinWidthRatio,$kLaneMaxWidthRatio] x median',
+      first.valleyRatio,
+      first.valleyX,
+    );
+  }
+  return _SplitAttempt.success(children, first.valleyRatio, first.valleyX);
+}
+
 /// One-round lane-width post-processing, applied BEFORE role identification.
 ///
 /// The baseline is the original lane-width median, computed once before any
@@ -467,7 +567,7 @@ LaneWidthPostprocessResult applyLaneWidthPostprocess(
     if (dropped.contains(i)) continue;
     final parent = rawBounds[i];
     if (wideRemaining.contains(i) && smoothed != null) {
-      final attempt = _attemptLaneSplit(parent, smoothed, r, p);
+      final attempt = _attemptBalancedLaneSplit(parent, median, smoothed, r, p);
       if (attempt.children != null) {
         structuralChange = true;
         specs.addAll(attempt.children!);

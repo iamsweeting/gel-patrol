@@ -93,9 +93,8 @@ void main() {
     expect(auto.assayType, 'nucleic_acid_agarose');
     expect(auto.unit, 'bp');
     expect(auto.calibration!.ladderId, 'generuler_50bp');
-    // T5 approved the N02 lane-set change (8 -> 10 lanes); its single-ladder
-    // calibration is now based on the post-split marker lanes.
-    expect(auto.calibration!.r2, closeTo(0.9846633700174727, 1e-12));
+    // 由 T5 平衡闸裁决导致道集变化：N02 L08 深度2切分仍无合格谷，整道回退。
+    expect(auto.calibration!.r2, closeTo(0.9924002996937816, 1e-12));
     final autoWarnings = _warnings(auto);
     expect(
       autoWarnings.where(
@@ -110,7 +109,8 @@ void main() {
     final dna = await _analyzeAssay(_n02, 'dna');
     expect(dna.assayType, 'nucleic_acid_agarose');
     expect(dna.calibration!.ladderId, 'generuler_50bp');
-    expect(dna.calibration!.r2, closeTo(0.9846633700174727, 1e-12));
+    // 由 T5 平衡闸裁决导致道集变化：N02 L08 深度2切分仍无合格谷，整道回退。
+    expect(dna.calibration!.r2, closeTo(0.9924002996937816, 1e-12));
     expect(
       _warnings(dna).any(
         (warning) => warning['code'] == 'ASSAY_INFERRED_FROM_LADDER',

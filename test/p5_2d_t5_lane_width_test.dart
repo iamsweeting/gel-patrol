@@ -79,9 +79,9 @@ void main() {
     expect(run.calibration!.fitStatus, FitStatus.rejected);
   });
 
-  test('P5-2d T5 N02：重切 L07/L08 →10 道、每道带数≥1、band 总数 91、gate 仍 warn', () async {
+  test('P5-2d T5b N02：平衡闸下 L08 深度2仍无谷→9 道+OUTLIER，带总数 78，calibration 不退化', () async {
     final run = await _analyzeAuto(_n02);
-    expect(run.laneCount, 10);
+    expect(run.laneCount, 9);
     final widths = _widths(run);
     const expectedWidths = <double>[
       83.0,
@@ -92,8 +92,7 @@ void main() {
       88.75,
       85.95,
       123.6,
-      177.4,
-      80.4,
+      257.8,
     ];
     expect(widths, hasLength(expectedWidths.length));
     for (var i = 0; i < expectedWidths.length; i++) {
@@ -108,24 +107,37 @@ void main() {
       6,
       8,
       10,
-      11,
-      11,
+      9,
     ]);
     expect(run.lanes.every((lane) => lane.bandCount >= 1), isTrue);
-    expect(run.bandCount, 91);
+    expect(run.bandCount, 78);
     final warnings = _warnings(run);
+    final outlier = warnings
+        .where((warning) => warning['code'] == 'LANE_WIDTH_OUTLIER')
+        .toList();
+    expect(outlier, hasLength(1));
+    expect(outlier.single['module'], 'lanes');
+    expect(outlier.single['severity'], 'warning');
+    expect(outlier.single['lane_id'], 'L09');
+    expect(outlier.single['message'], contains('balance gate'));
+    expect(outlier.single['message'], contains('0.760'));
     expect(
-      warnings.where(
-        (w) =>
-            w['code'] == 'LANE_TOO_NARROW' ||
-            w['code'] == 'LANE_WIDTH_OUTLIER' ||
-            w['code'] == 'LANE_SET_NO_MARKER',
-      ),
+      warnings.where((w) => w['code'] == 'LANE_TOO_NARROW'),
+      isEmpty,
+    );
+    expect(
+      warnings.where((w) => w['code'] == 'LANE_SET_NO_MARKER'),
       isEmpty,
     );
     expect(run.quality!.gateStatus, 'warn');
-    expect(run.calibration!.ladderId, 'generuler_50bp');
-    expect(run.calibration!.fitStatus, FitStatus.valid);
+    final calibration = run.calibration!;
+    expect(calibration.ladderId, 'generuler_50bp');
+    expect(calibration.fitStatus, FitStatus.valid);
+    expect(calibration.nAnchors, 7);
+    expect(calibration.a, closeTo(3.0993400702909866, 1e-12));
+    expect(calibration.b, closeTo(-0.8740019338990674, 1e-12));
+    expect(calibration.r2, closeTo(0.9924002996937816, 1e-12));
+    expect(calibration.markerLaneIds, <String>['L01', 'L09']);
   });
 
   test(
