@@ -20,6 +20,18 @@ FitStatus fitStatusFromWire(String value) => switch (value) {
 /// negative-slope rule (v0.4 5.8 + requirement specification error table).
 const String kReasonCurveNonMonotonic = 'CURVE_NON_MONOTONIC';
 
+/// Calibration gate warning codes (P5-2d T3).
+const String kLadderTopBandsMissing = 'LADDER_TOP_BANDS_MISSING';
+const String kCalibrationRfSpanTooNarrow =
+    'CALIBRATION_RF_SPAN_TOO_NARROW';
+
+/// Leading known ladder rungs above the highest matched rung may be at most
+/// this many; otherwise the curve is rejected.
+const int kMaxLeadingMissingLadderBands = 1;
+
+/// Minimum accepted anchor Rf span (rf_max_anchor - rf_min_anchor).
+const double kMinCalibrationRfSpan = 0.40;
+
 /// Migration warning code attached to a curve read from pre-P5-2a DATA where
 /// `a` was the slope and `b` the intercept.
 const String kCalibrationLegacyAbSwapped = 'CALIBRATION_LEGACY_AB_SWAPPED';

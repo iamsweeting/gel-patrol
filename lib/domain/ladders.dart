@@ -37,6 +37,31 @@ class LadderDefinition {
   int get knownCount =>
       bandsTopToBottom.where((value) => value != null).length;
 
+  /// Number of known-size rungs above the highest matched rung.
+  ///
+  /// Only rungs with a known size count (null-annotated rungs are ignored).
+  /// A ladder whose top rung is null-annotated (e.g. the sparse protein
+  /// ladder) is explicitly not subject to the leading-gap gate and returns 0.
+  /// Returns 0 when none of [matchedSizes] appears in the definition.
+  int leadingMissingKnownBands(Iterable<double> matchedSizes) {
+    if (bandsTopToBottom.isEmpty || bandsTopToBottom.first == null) return 0;
+    final matched = matchedSizes.toSet();
+    var highestMatchedSlot = -1;
+    for (var i = 0; i < bandsTopToBottom.length; i++) {
+      final value = bandsTopToBottom[i];
+      if (value != null && matched.contains(value)) {
+        highestMatchedSlot = i;
+        break;
+      }
+    }
+    if (highestMatchedSlot < 0) return 0;
+    var missing = 0;
+    for (var i = 0; i < highestMatchedSlot; i++) {
+      if (bandsTopToBottom[i] != null) missing++;
+    }
+    return missing;
+  }
+
   bool get isSparse => knownCount < bandCount;
 
   /// JCS-canonical semantic record: keys sorted by UTF-16 code units and

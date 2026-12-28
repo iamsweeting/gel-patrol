@@ -1131,4 +1131,23 @@ void main() {
       );
     }
   });
+
+  test('P5-2d T3 五图 auto：L01/L02/L03/L05 仍 valid 且无标定门禁 warning（L05 首档连续缺失=1 必须放行）', () {
+    for (final name in <String>[l01, l02, l03, l05]) {
+      final run = runs[name]!;
+      expect(run.calibration, isNotNull, reason: name);
+      expect(run.calibration!.fitStatus, FitStatus.valid, reason: name);
+      final warnings = (run.toJson()['warnings'] as List<Object?>)
+          .cast<Map<String, Object?>>();
+      expect(
+        warnings.any(
+          (warning) =>
+              warning['code'] == 'LADDER_TOP_BANDS_MISSING' ||
+              warning['code'] == 'CALIBRATION_RF_SPAN_TOO_NARROW',
+        ),
+        isFalse,
+        reason: name,
+      );
+    }
+  });
 }

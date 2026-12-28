@@ -15,10 +15,18 @@ class IgnoredLadderCandidate {
 }
 
 class CalibrationBuildResult {
-  const CalibrationBuildResult({required this.curve, required this.ignored});
+  const CalibrationBuildResult({
+    required this.curve,
+    required this.ignored,
+    this.gateWarnings = const <String>[],
+  });
 
   final CalibrationCurve? curve;
   final List<IgnoredLadderCandidate> ignored;
+
+  /// Calibration gate warning codes for the selected ladder, in the order
+  /// LADDER_TOP_BANDS_MISSING, CALIBRATION_RF_SPAN_TOO_NARROW.
+  final List<String> gateWarnings;
 }
 
 class _Candidate {
@@ -178,8 +186,20 @@ CalibrationBuildResult buildSingleLadderCalibration({
           anchors.every((anchor) => anchor.rfStatus == RfStatus.valid)
       ? 'valid'
       : 'provisional';
+  final matchedSizes = <double>{
+    for (final band in anchorBands) band.markerKnownSize!,
+  };
+  final leadingMissing =
+      selected.ladder.leadingMissingKnownBands(matchedSizes);
+  final rfSpan = selected.fit.rfMax - selected.fit.rfMin;
+  final gateWarnings = <String>[
+    if (leadingMissing > kMaxLeadingMissingLadderBands)
+      kLadderTopBandsMissing,
+    if (rfSpan < kMinCalibrationRfSpan) kCalibrationRfSpanTooNarrow,
+  ];
   final fitValid = selected.fit.fitStatus == FitStatus.valid &&
-      selected.fit.r2 >= r2Threshold;
+      selected.fit.r2 >= r2Threshold &&
+      gateWarnings.isEmpty;
   final curve = selected.fit.copyWith(
     nPoints: anchors.length,
     fitStatus: fitValid ? FitStatus.valid : FitStatus.rejected,
@@ -200,5 +220,9 @@ CalibrationBuildResult buildSingleLadderCalibration({
         ladderId: candidate.ladder.id,
       ),
   ];
-  return CalibrationBuildResult(curve: curve, ignored: ignored);
+  return CalibrationBuildResult(
+    curve: curve,
+    ignored: ignored,
+    gateWarnings: gateWarnings,
+  );
 }

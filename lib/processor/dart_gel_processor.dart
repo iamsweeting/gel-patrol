@@ -310,6 +310,7 @@ class DartGelProcessor implements GelProcessor {
     required String? ladderId,
     required List<IgnoredLadderCandidate> ignoredLadders,
     required bool assayInferredFromLadder,
+    required List<String> calibrationGateWarnings,
     required String batchId,
     required String analyzedAt,
     required List<String> runReasons,
@@ -421,6 +422,16 @@ class DartGelProcessor implements GelProcessor {
         'marker lane ${ignored.laneId} ladder ${ignored.ladderId} was not '
             'selected for the single image calibration',
         laneId: ignored.laneId,
+      );
+    }
+    for (final code in calibrationGateWarnings) {
+      addWarning(
+        code,
+        'warning',
+        'calibration',
+        code == kLadderTopBandsMissing
+            ? 'calibration ladder has more than one leading known rung missing'
+            : 'calibration anchor Rf span is narrower than 0.40',
       );
     }
     if (lanes.any((lane) => lane.frontSource.isProvisional)) {
@@ -764,6 +775,7 @@ class DartGelProcessor implements GelProcessor {
         ladderId: curve?.ladderId,
         ignoredLadders: calibrationResult.ignored,
         assayInferredFromLadder: assayInferredFromLadder,
+        calibrationGateWarnings: calibrationResult.gateWarnings,
         batchId: meta.batch,
         analyzedAt: analyzedAt,
         runReasons: reasons.toList(growable: false),
