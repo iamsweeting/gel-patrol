@@ -1468,4 +1468,25 @@ void main() {
       expect(quality.gateStatus, expectedGate[name], reason: name);
     }
   });
+
+  test('P5-2e E5 五图：valid/null 标定不得写 CALIBRATION_UNAVAILABLE，overall 仍 provisional', () {
+    for (final name in allFixtureRawNames) {
+      final run = runs[name]!;
+      final warnings = (run.toJson()['warnings'] as List<Object?>)
+          .cast<Map<String, Object?>>();
+      expect(
+        warnings.any(
+          (warning) => warning['code'] == 'CALIBRATION_UNAVAILABLE',
+        ),
+        isFalse,
+        reason: name,
+      );
+      if (name == l04) {
+        expect(run.calibration, isNull, reason: name);
+      } else {
+        expect(run.calibration!.fitStatus, FitStatus.valid, reason: name);
+      }
+      expect(run.overallStatus, LaneStatus.provisional, reason: name);
+    }
+  });
 }

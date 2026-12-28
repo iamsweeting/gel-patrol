@@ -334,6 +334,8 @@ class DartGelProcessor implements GelProcessor {
     required List<IgnoredLadderCandidate> ignoredLadders,
     required bool assayInferredFromLadder,
     required List<String> calibrationGateWarnings,
+    required bool calibrationRejected,
+    required List<String> calibrationRejectionCodes,
     required String batchId,
     required String analyzedAt,
     required List<String> runReasons,
@@ -473,6 +475,16 @@ class DartGelProcessor implements GelProcessor {
         code == kLadderTopBandsMissing
             ? 'calibration ladder has more than one leading known rung missing'
             : 'calibration anchor Rf span is narrower than 0.40',
+      );
+    }
+    if (calibrationRejected) {
+      addWarning(
+        'CALIBRATION_UNAVAILABLE',
+        'warning',
+        'calibration',
+        'calibration fit_status=rejected; reason_codes='
+            '${calibrationRejectionCodes.join(',')}; '
+            'size conversion is unavailable',
       );
     }
     if (lanes.any((lane) => lane.frontSource.isProvisional)) {
@@ -654,6 +666,12 @@ class DartGelProcessor implements GelProcessor {
     );
     final curve = calibrationResult.curve;
     final fitValid = curve != null && curve.fitStatus == FitStatus.valid;
+    final calibrationRejected =
+        curve != null && curve.fitStatus == FitStatus.rejected;
+    final calibrationRejectionCodes = <String>[
+      ...calibrationResult.gateWarnings,
+      ...calibrationFitReasons(curve),
+    ];
     final rfBasisProvisional = curve?.rfBasisStatus == 'provisional';
 
     var bands = <Band>[];
@@ -816,6 +834,8 @@ class DartGelProcessor implements GelProcessor {
         ignoredLadders: calibrationResult.ignored,
         assayInferredFromLadder: assayInferredFromLadder,
         calibrationGateWarnings: calibrationResult.gateWarnings,
+        calibrationRejected: calibrationRejected,
+        calibrationRejectionCodes: calibrationRejectionCodes,
         batchId: meta.batch,
         analyzedAt: analyzedAt,
         runReasons: reasons.toList(growable: false),
