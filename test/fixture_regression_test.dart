@@ -5,6 +5,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:crypto/crypto.dart';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gel_patrol/domain/ladders.dart';
 import 'package:gel_patrol/domain/manifest.dart';
@@ -1224,6 +1226,92 @@ void main() {
           allowed.contains(check['severity']),
           isTrue,
           reason: '$name check ${check['code']} severity=${check['severity']}',
+        );
+      }
+    }
+  });
+
+  test('P5-2d T5 五图四块逐字段零变化（lanes/bands/calibration/quality canonical hash）', () {
+    const expected = <String, Map<String, String>>{
+      l01: <String, String>{
+        'lanes':
+            'c036b181812ea6fc4fab2e9cf9bdb12627ec217a7cb1cbef6795aca524d36735',
+        'bands':
+            '12ac3b1cb50036dd7ac4f2b49177e007850477aff82deaaecad484ff412cfc70',
+        'calibration':
+            'ed4c04e7e2d2d1d48d36865df2bbe97015271245d65939dffa7c45618c2e4a17',
+        'quality':
+            '196b7572f509f731e51530a31e0f9db1cff53c08986db86245981c2a1e5a3ca0',
+      },
+      l02: <String, String>{
+        'lanes':
+            'f060d87fc1e3e2c9626b2fa46288d05dd981dd7efc36ec48ec13f01f08955537',
+        'bands':
+            '0eeaf8b714c40ac5581f8f1f365dc10e4a5288d0be9d52d8cc5668d60f1cffb7',
+        'calibration':
+            '7d1413fd131939fa338b0ef73ce965a74ddbb49261bcf41b01e1c1e51765552e',
+        'quality':
+            'eae7a89452aa0c27dea607d0b865bf6d6d05a55e6e73119012ab0182ce9fb210',
+      },
+      l03: <String, String>{
+        'lanes':
+            'cf9993a129c23c4f43bf71b5af570530736da38646cf9ece372488d572f9eee1',
+        'bands':
+            '2069751cc9d9aba85e10c9be5aadbab9d518ae00985480ad0e659664fcf10059',
+        'calibration':
+            'aef2271e00f665a1862449e7cfd0d8332dd26f9b8d5273281e165834daef4916',
+        'quality':
+            '5c6d4240d257829d235e415c674f04af2ddfaa63587d7d8896f5ff36092fd525',
+      },
+      l04: <String, String>{
+        'lanes':
+            'f660b2c37946577ce63c0ac25dd286f23ac2fbda68df65b2ddb4d32e8b346ee9',
+        'bands':
+            'f143405d19760fbb0d9ac94f6c9d24ee102d2c3449d92e68ce4c8dcd3784bc6b',
+        'calibration':
+            '74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b',
+        'quality':
+            'c78ee852d6e4a14999be886b72769635e61425f1621645dae26dad9859ac5e3e',
+      },
+      l05: <String, String>{
+        'lanes':
+            'bc7516d0c5c363ca704fc0fece40fdb833a7c1c26328a71bc94e4b2d7dde1b78',
+        'bands':
+            '09c2cd585c40abaa39067c5a344b4676f4195908e7cb5a591dc44a6e9240ea3b',
+        'calibration':
+            '7591abf0ddcd21e81ceec95f7498f07cb4464e3d8b133b7375477d5e3360b5ee',
+        'quality':
+            'd5f50e14d20c0e6613877b4d7e4a870889cf685091fdf84176977900b0c063f0',
+      },
+    };
+    Object? canonical(Object? value) {
+      if (value is Map) {
+        final keys = value.keys.map((key) => key.toString()).toList()..sort();
+        return <String, Object?>{
+          for (final key in keys) key: canonical(value[key]),
+        };
+      }
+      if (value is List) {
+        return <Object?>[for (final item in value) canonical(item)];
+      }
+      return value;
+    }
+
+    String blockHash(Object? block) =>
+        sha256.convert(utf8.encode(jsonEncode(canonical(block)))).toString();
+
+    for (final name in allFixtureRawNames) {
+      final json = runs[name]!.toJson();
+      for (final block in <String>[
+        'lanes',
+        'bands',
+        'calibration',
+        'quality',
+      ]) {
+        expect(
+          blockHash(json[block]),
+          expected[name]![block],
+          reason: '$name $block must be field-for-field unchanged',
         );
       }
     }

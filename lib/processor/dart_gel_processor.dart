@@ -24,7 +24,8 @@ import 'geometry.dart' show GelQuad, RectifiedImage;
 import 'image_io.dart' as image_io;
 import 'image_io.dart' show LoadedRaw;
 import 'lanes.dart' as lane_detection;
-import 'lanes.dart' show LaneBounds, LaneDetection, LaneRoleDecision;
+import 'lanes.dart'
+    show LaneBounds, LaneDetection, LaneRoleDecision, LaneWidthWarning;
 import 'polarity.dart' as pol;
 import 'polarity.dart' show PolarityDecision;
 import 'quality_gate.dart' as quality_gate;
@@ -42,6 +43,7 @@ class _GelSession {
     required this.quality,
     required this.detection,
     required this.roles,
+    required this.laneWidthWarnings,
   });
 
   final LoadedRaw raw;
@@ -53,6 +55,7 @@ class _GelSession {
   final QualityReport quality;
   final LaneDetection detection;
   final LaneRoleDecision roles;
+  final List<LaneWidthWarning> laneWidthWarnings;
 }
 
 /// Stage-3 real image processor. Implements the same [GelProcessor] contract
@@ -107,8 +110,27 @@ class DartGelProcessor implements GelProcessor {
       quality_gate.scoreQuality(normalized, params),
       polarity,
     );
-    final detection = lane_detection.detectLanes(normalized, params);
-    final roles = lane_detection.assignRoles(detection, params, assay: assay);
+    final rawDetection = lane_detection.detectLanes(normalized, params);
+    final widthResult = lane_detection.applyLaneWidthPostprocess(
+      rawDetection,
+      normalized,
+      params,
+    );
+    var detection = widthResult.detection;
+    var roles = lane_detection.assignRoles(detection, params, assay: assay);
+    var laneWidthWarnings = List<LaneWidthWarning>.from(widthResult.warnings);
+    if (widthResult.changed && !roles.roles.contains(LaneRole.marker)) {
+      detection = rawDetection;
+      roles = lane_detection.assignRoles(rawDetection, params, assay: assay);
+      laneWidthWarnings = <LaneWidthWarning>[
+        const LaneWidthWarning(
+          code: lane_detection.kLaneSetNoMarker,
+          message:
+              'post-processed lane set had no identifiable marker; '
+              'reverted to the raw lane set',
+        ),
+      ];
+    }
     final session = _GelSession(
       raw: raw,
       gray: gray,
@@ -119,6 +141,7 @@ class DartGelProcessor implements GelProcessor {
       quality: quality,
       detection: detection,
       roles: roles,
+      laneWidthWarnings: laneWidthWarnings,
     );
     _sessions[key] = session;
     return session;
@@ -393,6 +416,15 @@ class DartGelProcessor implements GelProcessor {
     }
     for (final code in session.roles.reasons) {
       addWarning(code, 'info', 'lane', 'marker role evidence did not pass');
+    }
+    for (final warning in session.laneWidthWarnings) {
+      addWarning(
+        warning.code,
+        'warning',
+        'lanes',
+        warning.message,
+        laneId: warning.laneId,
+      );
     }
     if (assayInferredFromLadder) {
       addWarning(
