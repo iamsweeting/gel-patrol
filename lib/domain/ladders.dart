@@ -335,14 +335,42 @@ MarkerMatch? matchLadder(
   );
 }
 
+/// Built-in ladder candidates permitted by an input assay family.
+///
+/// `dna` admits only `bp` ladders; `protein` only `kda` ladders; `auto`
+/// admits both families. Cross-family matching is impossible by construction
+/// (the disallowed ladder objects never enter the candidate list).
+List<LadderDefinition> builtinLaddersForAssay(String assay) {
+  return switch (assay) {
+    'dna' => <LadderDefinition>[
+      for (final ladder in kBuiltinLadders)
+        if (ladder.unit == 'bp') ladder,
+    ],
+    'protein' => <LadderDefinition>[
+      for (final ladder in kBuiltinLadders)
+        if (ladder.unit == 'kda') ladder,
+    ],
+    'auto' => List<LadderDefinition>.from(kBuiltinLadders),
+    _ => throw ArgumentError.value(
+      assay,
+      'assay',
+      'must be dna, protein or auto',
+    ),
+  };
+}
+
 /// Identify the best ladder for one marker candidate.
 ///
 /// A ladder matching the observed band count exactly wins over any ladder
 /// that requires missing or extra bands. Among remaining candidates choose
 /// the most labelled anchors, then the highest fit R².
-MarkerMatch? identifyMarker(List<double> centers, AnalysisParams p) {
+MarkerMatch? identifyMarker(
+  List<double> centers,
+  AnalysisParams p, {
+  String assay = 'auto',
+}) {
   final matches = <MarkerMatch>[];
-  for (final ladder in kBuiltinLadders) {
+  for (final ladder in builtinLaddersForAssay(assay)) {
     final match = matchLadder(centers, ladder, p);
     if (match != null) matches.add(match);
   }

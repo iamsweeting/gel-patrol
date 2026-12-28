@@ -1019,4 +1019,116 @@ void main() {
       }
     }
   });
+
+  test('P5-2d T2 五图 auto：新增 ASSAY_INFERRED_FROM_LADDER，calibration 数值与 anchors 不变', () {
+    const expected = <String, ({
+      String assayType,
+      String ladderId,
+      int n,
+      double a,
+      double b,
+      double r2,
+      List<String> anchorIds,
+    })>{
+      l01: (
+        assayType: 'nucleic_acid_agarose',
+        ladderId: 'generuler_50bp',
+        n: 8,
+        a: 3.097580168623341,
+        b: -1.2174213664201619,
+        r2: 0.99673943395125,
+        anchorIds: <String>[
+          'L01_B01',
+          'L01_B02',
+          'L01_B03',
+          'L01_B04',
+          'L01_B05',
+          'L01_B06',
+          'L01_B07',
+          'L01_B08',
+        ],
+      ),
+      l02: (
+        assayType: 'nucleic_acid_agarose',
+        ladderId: 'ladder_1kb',
+        n: 7,
+        a: 5.145091211714586,
+        b: -3.1442783166816977,
+        r2: 0.9987383423188443,
+        anchorIds: <String>[
+          'L07_B01',
+          'L07_B02',
+          'L07_B03',
+          'L07_B04',
+          'L07_B05',
+          'L07_B06',
+          'L07_B07',
+        ],
+      ),
+      l03: (
+        assayType: 'protein_sds_page',
+        ladderId: 'labxchange_protein_partial',
+        n: 3,
+        a: 2.0429665954317073,
+        b: -0.6683905115194192,
+        r2: 0.994377710416784,
+        anchorIds: <String>['L01_B06', 'L01_B09', 'L01_B10'],
+      ),
+      l05: (
+        assayType: 'protein_sds_page',
+        ladderId: 'prestained_protein_9',
+        n: 8,
+        a: 2.2270832142257766,
+        b: -1.4033192068081757,
+        r2: 0.9816950378181141,
+        anchorIds: <String>[
+          'L01_B02',
+          'L01_B03',
+          'L01_B04',
+          'L01_B05',
+          'L01_B06',
+          'L01_B07',
+          'L01_B08',
+          'L01_B09',
+        ],
+      ),
+    };
+    for (final name in allFixtureRawNames) {
+      final run = runs[name]!;
+      final warnings = (run.toJson()['warnings'] as List<Object?>)
+          .cast<Map<String, Object?>>();
+      if (name == l04) {
+        expect(
+          warnings.any(
+            (warning) => warning['code'] == 'ASSAY_INFERRED_FROM_LADDER',
+          ),
+          isFalse,
+          reason: 'L04 has no matched ladder, so no assay inference warning',
+        );
+        expect(run.assayType, 'nucleic_acid_agarose');
+        continue;
+      }
+      final inferred = warnings.where(
+        (warning) =>
+            warning['code'] == 'ASSAY_INFERRED_FROM_LADDER' &&
+            warning['module'] == 'calibration',
+      );
+      expect(inferred, hasLength(1), reason: name);
+      expect(inferred.single['severity'], 'warning', reason: name);
+      final e = expected[name]!;
+      expect(run.assayType, e.assayType, reason: name);
+      final curve = run.calibration!;
+      expect(curve.ladderId, e.ladderId, reason: name);
+      expect(curve.nAnchors, e.n, reason: name);
+      expect(curve.nPoints, e.n, reason: name);
+      expect(curve.a, e.a, reason: name);
+      expect(curve.b, e.b, reason: name);
+      expect(curve.r2, e.r2, reason: name);
+      expect(
+        curve.anchors.map((anchor) => anchor.bandId).toList(),
+        e.anchorIds,
+        reason: name,
+      );
+    }
+  });
 }

@@ -11,6 +11,7 @@ class SampleMeta {
     required this.project,
     required this.operator,
     required this.batch,
+    this.assay = 'auto',
   }) {
     if (project.trim().isEmpty) {
       throw ArgumentError.value(project, 'project', 'must not be empty');
@@ -20,6 +21,13 @@ class SampleMeta {
     }
     // Delegates batch format validation to the single auto-id authority.
     SampleIdAssigner.batchCode(batch);
+    if (assay != 'dna' && assay != 'protein' && assay != 'auto') {
+      throw ArgumentError.value(
+        assay,
+        'assay',
+        'must be dna, protein or auto',
+      );
+    }
   }
 
   final String project;
@@ -27,6 +35,8 @@ class SampleMeta {
 
   /// `yyyyMMdd_{batch}`, e.g. `20261227_B001`.
   final String batch;
+  /// Input assay family: dna / protein / auto (default auto).
+  final String assay;
 
   String get batchCode => SampleIdAssigner.batchCode(batch);
 }

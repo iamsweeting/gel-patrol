@@ -86,11 +86,15 @@ class DartGelProcessor implements GelProcessor {
     return params;
   }
 
-  String _key(String rawPath, AnalysisParams params) =>
-      '$rawPath|${params.algoVersion}|${params.configSha256}';
+  String _key(String rawPath, AnalysisParams params, {String assay = 'auto'}) =>
+      '$rawPath|${params.algoVersion}|${params.configSha256}|$assay';
 
-  Future<_GelSession> _sessionFor(String rawPath, AnalysisParams params) async {
-    final key = _key(rawPath, params);
+  Future<_GelSession> _sessionFor(
+    String rawPath,
+    AnalysisParams params, {
+    String assay = 'auto',
+  }) async {
+    final key = _key(rawPath, params, assay: assay);
     final existing = _sessions[key];
     if (existing != null) return existing;
     final raw = await image_io.loadRaw(rawPath);
@@ -104,7 +108,7 @@ class DartGelProcessor implements GelProcessor {
       polarity,
     );
     final detection = lane_detection.detectLanes(normalized, params);
-    final roles = lane_detection.assignRoles(detection, params);
+    final roles = lane_detection.assignRoles(detection, params, assay: assay);
     final session = _GelSession(
       raw: raw,
       gray: gray,
@@ -305,6 +309,7 @@ class DartGelProcessor implements GelProcessor {
     required String effectiveUnit,
     required String? ladderId,
     required List<IgnoredLadderCandidate> ignoredLadders,
+    required bool assayInferredFromLadder,
     required String batchId,
     required String analyzedAt,
     required List<String> runReasons,
@@ -387,6 +392,15 @@ class DartGelProcessor implements GelProcessor {
     }
     for (final code in session.roles.reasons) {
       addWarning(code, 'info', 'lane', 'marker role evidence did not pass');
+    }
+    if (assayInferredFromLadder) {
+      addWarning(
+        'ASSAY_INFERRED_FROM_LADDER',
+        'warning',
+        'calibration',
+        'assay_type=$assayType was inferred from the matched ladder '
+            '(assay=auto); pass --assay dna|protein to declare the family',
+      );
     }
     for (final lane in lanes) {
       if (lane.statusReasons.contains(kOriginAssumedTopEdge)) {
@@ -491,15 +505,15 @@ class DartGelProcessor implements GelProcessor {
   }) async {
     _lastParams = params;
     assignment.validate();
-    final session = await _sessionFor(rawPath, params);
+    final session = await _sessionFor(rawPath, params, assay: meta.assay);
     final auto = session.roles;
     final roles = _resolveRoles(assignment, auto);
     final normalized = session.normalized;
     final detection = session.detection;
     final bounds = detection.bounds;
 
-    // Effective assay unit comes from the matched built-in ladder (protein
-    // fixtures are kDa even though the placeholder config size_unit is bp).
+    // Explicit dna/protein comes from the input. Only auto may infer its
+    // family from the matched ladder, and then it must record a warning.
     String? ladderUnit;
     for (var i = 0; i < bounds.length; i++) {
       if (roles[i] != LaneRole.marker) continue;
@@ -508,10 +522,27 @@ class DartGelProcessor implements GelProcessor {
         ladderUnit ??= match.unit;
       }
     }
-    final effectiveUnit = normalizeSizeUnit(ladderUnit ?? params.sizeUnit);
-    final assayType = effectiveUnit == 'kda'
-        ? 'protein_sds_page'
-        : 'nucleic_acid_agarose';
+    final String effectiveUnit;
+    final String assayType;
+    var assayInferredFromLadder = false;
+    if (meta.assay == 'protein') {
+      effectiveUnit = 'kda';
+      assayType = 'protein_sds_page';
+    } else if (meta.assay == 'dna') {
+      effectiveUnit = 'bp';
+      assayType = 'nucleic_acid_agarose';
+    } else if (ladderUnit != null) {
+      effectiveUnit = normalizeSizeUnit(ladderUnit);
+      assayType = effectiveUnit == 'kda'
+          ? 'protein_sds_page'
+          : 'nucleic_acid_agarose';
+      assayInferredFromLadder = true;
+    } else {
+      effectiveUnit = normalizeSizeUnit(params.sizeUnit);
+      assayType = effectiveUnit == 'kda'
+          ? 'protein_sds_page'
+          : 'nucleic_acid_agarose';
+    }
 
     // Build preliminary bands for every lane, including marker assignments
     // from the ladder match (only pruned anchors receive a known size).
@@ -732,6 +763,7 @@ class DartGelProcessor implements GelProcessor {
         effectiveUnit: effectiveUnit,
         ladderId: curve?.ladderId,
         ignoredLadders: calibrationResult.ignored,
+        assayInferredFromLadder: assayInferredFromLadder,
         batchId: meta.batch,
         analyzedAt: analyzedAt,
         runReasons: reasons.toList(growable: false),

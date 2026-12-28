@@ -536,7 +536,11 @@ LaneDetection detectLanes(RectifiedImage r, AnalysisParams p) {
 /// L02 has two ladders (lane 1 and lane 7) and its regression requires both to
 /// supply anchors, so every endpoint candidate that independently passes the
 /// score is marked. Interior lanes are never candidates.
-LaneRoleDecision assignRoles(LaneDetection d, AnalysisParams p) {
+LaneRoleDecision assignRoles(
+  LaneDetection d,
+  AnalysisParams p, {
+  String assay = 'auto',
+}) {
   final n = d.bounds.length;
   final roles = List<LaneRole>.filled(n, LaneRole.sample);
   final matches = List<MarkerMatch?>.filled(n, null);
@@ -557,7 +561,7 @@ LaneRoleDecision assignRoles(LaneDetection d, AnalysisParams p) {
     final centers = <double>[
       for (final peak in d.bandEvidenceByLane[laneIndex]) peak.centerY,
     ];
-    final match = identifyMarker(centers, p);
+    final match = identifyMarker(centers, p, assay: assay);
     if (match != null) {
       roles[laneIndex] = LaneRole.marker;
       matches[laneIndex] = match;

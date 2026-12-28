@@ -13,12 +13,20 @@ import 'package:path/path.dart' as p;
 Future<void> main(List<String> arguments) async {
   var rawDir = 'fixtures/raw';
   var outDir = 'tools/metrics/out/batch';
+  var assay = 'auto';
   for (var i = 0; i < arguments.length; i++) {
     if (arguments[i] == '--raw-dir' && i + 1 < arguments.length) {
       rawDir = arguments[++i];
     } else if (arguments[i] == '--out' && i + 1 < arguments.length) {
       outDir = arguments[++i];
+    } else if (arguments[i] == '--assay' && i + 1 < arguments.length) {
+      assay = arguments[++i];
     }
+  }
+  if (assay != 'dna' && assay != 'protein' && assay != 'auto') {
+    stderr.writeln('--assay must be dna, protein or auto (got: $assay)');
+    exitCode = 64;
+    return;
   }
   final params = AnalysisParams.loadFromFile('config/algorithm.yaml');
   final out = Directory(outDir);
@@ -61,6 +69,7 @@ Future<void> main(List<String> arguments) async {
         project: project,
         operator: 'op001',
         batch: '${date}_B001',
+        assay: assay,
       ),
     );
     stdout.writeln(
