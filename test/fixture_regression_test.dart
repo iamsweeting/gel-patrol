@@ -415,7 +415,9 @@ void main() {
   test('P5-2a 单位线上值：蛋白图 bp/kda 小写且 DATA/CSV/manifest 无 kDa 驼峰；bands 不再写通用 size_value+unit', () {
     for (final name in allFixtureRawNames) {
       final run = runs[name]!;
-      final expectedUnit = (name == l03 || name == l05) ? 'kda' : 'bp';
+      final expectedUnit = name == l04
+          ? 'unknown'
+          : ((name == l03 || name == l05) ? 'kda' : 'bp');
       expect(run.unit, expectedUnit, reason: name);
       expect(run.calibration?.unit ?? expectedUnit, expectedUnit, reason: name);
       final json = run.toJson();
@@ -428,10 +430,11 @@ void main() {
         expect(band.containsKey('size_value'), isFalse, reason: name);
         expect(band.containsKey('unit'), isFalse, reason: name);
         expect(band.containsKey('marker_known_size'), isFalse, reason: name);
-        if (expectedUnit == 'bp') {
+        if (expectedUnit != 'kda') {
           expect(band['size_kda'], isNull, reason: name);
           expect(band['marker_value_kda'], isNull, reason: name);
-        } else {
+        }
+        if (expectedUnit != 'bp') {
           expect(band['size_bp'], isNull, reason: name);
           expect(band['marker_value_bp'], isNull, reason: name);
         }
@@ -1107,7 +1110,7 @@ void main() {
           isFalse,
           reason: 'L04 has no matched ladder, so no assay inference warning',
         );
-        expect(run.assayType, 'nucleic_acid_agarose');
+        expect(run.assayType, 'unknown');
         continue;
       }
       final inferred = warnings.where(
@@ -1378,6 +1381,51 @@ void main() {
       'RAW_GT-LAB_Q01_20261228_090000.jpg',
     ]) {
       expect(laneWarning(fileName, 'LANE_WIDTH_OUTLIER')['module'], 'lane');
+    }
+  });
+
+  test('P5-2e E2 五图 auto：L04 无匹配→unknown/unknown + ASSAY_UNRESOLVED；其余四图零变化且无该 warning', () {
+    for (final name in allFixtureRawNames) {
+      final run = runs[name]!;
+      final warnings = (run.toJson()['warnings'] as List<Object?>)
+          .cast<Map<String, Object?>>();
+      final unresolved = warnings
+          .where((w) => w['code'] == 'ASSAY_UNRESOLVED')
+          .toList();
+      if (name == l04) {
+        expect(run.assayType, 'unknown');
+        expect(run.unit, 'unknown');
+        expect(run.toJson()['assay_type'], 'unknown');
+        expect(run.toJson()['size_unit'], 'unknown');
+        expect(unresolved, hasLength(1));
+        expect(unresolved.single['module'], 'calibration');
+        expect(unresolved.single['severity'], 'warning');
+        expect(run.calibration, isNull);
+        expect(run.quality!.gateStatus, 'reject');
+        expect(run.bands, isNotEmpty);
+        expect(
+          run.bands.every(
+            (b) =>
+                b.sizeBp == null &&
+                b.sizeKda == null &&
+                b.sizeStatus == SizeStatus.notCalculable,
+          ),
+          isTrue,
+        );
+      } else {
+        final expectedAssay = (name == l03 || name == l05)
+            ? 'protein_sds_page'
+            : 'nucleic_acid_agarose';
+        final expectedUnit = (name == l03 || name == l05) ? 'kda' : 'bp';
+        expect(run.assayType, expectedAssay, reason: name);
+        expect(run.unit, expectedUnit, reason: name);
+        expect(unresolved, isEmpty, reason: name);
+        expect(
+          warnings.any((w) => w['code'] == 'ASSAY_INFERRED_FROM_LADDER'),
+          isTrue,
+          reason: name,
+        );
+      }
     }
   });
 }

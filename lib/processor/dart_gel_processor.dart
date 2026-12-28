@@ -435,6 +435,15 @@ class DartGelProcessor implements GelProcessor {
             '(assay=auto); pass --assay dna|protein to declare the family',
       );
     }
+    if (assayType == 'unknown') {
+      addWarning(
+        'ASSAY_UNRESOLVED',
+        'warning',
+        'calibration',
+        'assay=auto found no ladder match; assay_type and size_unit are '
+            'unknown and no size conversion is applied',
+      );
+    }
     for (final lane in lanes) {
       if (lane.statusReasons.contains(kOriginAssumedTopEdge)) {
         addWarning(
@@ -581,10 +590,8 @@ class DartGelProcessor implements GelProcessor {
           : 'nucleic_acid_agarose';
       assayInferredFromLadder = true;
     } else {
-      effectiveUnit = normalizeSizeUnit(params.sizeUnit);
-      assayType = effectiveUnit == 'kda'
-          ? 'protein_sds_page'
-          : 'nucleic_acid_agarose';
+      effectiveUnit = 'unknown';
+      assayType = 'unknown';
     }
 
     // Build preliminary bands for every lane, including marker assignments

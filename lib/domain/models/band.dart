@@ -44,11 +44,16 @@ SizeStatus sizeStatusFromWire(String value) => switch (value) {
 String normalizeSizeUnit(String unit) => switch (unit) {
   'bp' => 'bp',
   'kda' || 'kDa' => 'kda',
-  _ => throw ArgumentError.value(unit, 'unit', 'must be bp or kda'),
+  'unknown' => 'unknown',
+  _ => throw ArgumentError.value(unit, 'unit', 'must be bp, kda or unknown'),
 };
 
 String sizeUnitForDisplay(String unit) =>
-    normalizeSizeUnit(unit) == 'kda' ? 'kDa' : 'bp';
+    switch (normalizeSizeUnit(unit)) {
+      'kda' => 'kDa',
+      'unknown' => 'unknown',
+      _ => 'bp',
+    };
 
 /// v0.4 5.7 marker match status for band-level calibration eligibility.
 enum MarkerMatchStatus { matched, unmatched, excluded, notMarker }
