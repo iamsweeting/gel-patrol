@@ -1316,4 +1316,68 @@ void main() {
       }
     }
   });
+
+  test('P5-2e E0 八图真实 DATA：warnings[].module 与 severity 必须属于 v0.4 枚举', () async {
+    final all = <String, AnalysisRun>{...runs};
+    for (final fileName in <String>[
+      'RAW_GT-LAB_N01_20261228_090500.jpg',
+      'RAW_GT-LAB_N02_20261228_091000.jpg',
+      'RAW_GT-LAB_Q01_20261228_090000.jpg',
+    ]) {
+      final home = await tempAppHome();
+      all[fileName] = await analyzeRealFixture(
+        fileName,
+        home,
+        params: params,
+        clock: realClock,
+      );
+    }
+    const allowedModules = <String>{
+      'quality',
+      'geometry',
+      'lane',
+      'band',
+      'rf',
+      'calibration',
+      'quantification',
+      'edit',
+    };
+    const allowedSeverities = <String>{'info', 'warning', 'error'};
+    for (final entry in all.entries) {
+      final warnings = (entry.value.toJson()['warnings'] as List<Object?>)
+          .cast<Map<String, Object?>>();
+      expect(warnings, isNotEmpty, reason: entry.key);
+      for (final warning in warnings) {
+        expect(
+          warning['module'],
+          isIn(allowedModules),
+          reason: '${entry.key} warning ${warning['code']} '
+              'module=${warning['module']}',
+        );
+        expect(
+          warning['severity'],
+          isIn(allowedSeverities),
+          reason: '${entry.key} warning ${warning['code']} '
+              'severity=${warning['severity']}',
+        );
+      }
+    }
+    Map<String, Object?> laneWarning(String fileName, String code) =>
+        (all[fileName]!.toJson()['warnings'] as List<Object?>)
+            .cast<Map<String, Object?>>()
+            .firstWhere((warning) => warning['code'] == code);
+    expect(
+      laneWarning(
+        'RAW_GT-LAB_N01_20261228_090500.jpg',
+        'LANE_TOO_NARROW',
+      )['module'],
+      'lane',
+    );
+    for (final fileName in <String>[
+      'RAW_GT-LAB_N02_20261228_091000.jpg',
+      'RAW_GT-LAB_Q01_20261228_090000.jpg',
+    ]) {
+      expect(laneWarning(fileName, 'LANE_WIDTH_OUTLIER')['module'], 'lane');
+    }
+  });
 }

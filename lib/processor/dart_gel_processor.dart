@@ -421,7 +421,7 @@ class DartGelProcessor implements GelProcessor {
       addWarning(
         warning.code,
         'warning',
-        'lanes',
+        'lane',
         warning.message,
         laneId: warning.laneId,
       );

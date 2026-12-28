@@ -161,4 +161,32 @@ void main() {
       );
     }
   });
+
+  test('warnings[].module 与 severity 必须属于 v0.4 枚举', () async {
+    final run = await makeRun();
+    final json = run.toJson();
+    final warnings = ((json['warnings'] as List<Object?>?) ?? const <Object?>[])
+        .cast<Map<String, Object?>>();
+    for (final warning in warnings) {
+      expect(
+        warning['module'],
+        isIn(<Object?>[
+          'quality',
+          'geometry',
+          'lane',
+          'band',
+          'rf',
+          'calibration',
+          'quantification',
+          'edit',
+        ]),
+        reason: 'warning ${warning['code']} module=${warning['module']}',
+      );
+      expect(
+        warning['severity'],
+        isIn(<Object?>['info', 'warning', 'error']),
+        reason: 'warning ${warning['code']} severity=${warning['severity']}',
+      );
+    }
+  });
 }

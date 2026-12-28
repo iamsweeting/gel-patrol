@@ -70,7 +70,7 @@ void main() {
     final warnings = _warnings(run);
     final narrow = warnings.where((w) => w['code'] == 'LANE_TOO_NARROW');
     expect(narrow, hasLength(1));
-    expect(narrow.single['module'], 'lanes');
+    expect(narrow.single['module'], 'lane');
     expect(narrow.single['severity'], 'warning');
     expect(warnings.where((w) => w['code'] == 'LANE_WIDTH_OUTLIER'), isEmpty);
     expect(warnings.where((w) => w['code'] == 'LANE_SET_NO_MARKER'), isEmpty);
@@ -116,7 +116,7 @@ void main() {
         .where((warning) => warning['code'] == 'LANE_WIDTH_OUTLIER')
         .toList();
     expect(outlier, hasLength(1));
-    expect(outlier.single['module'], 'lanes');
+    expect(outlier.single['module'], 'lane');
     expect(outlier.single['severity'], 'warning');
     expect(outlier.single['lane_id'], 'L09');
     expect(outlier.single['message'], contains('balance gate'));
@@ -166,7 +166,7 @@ void main() {
           .where((w) => w['code'] == 'LANE_WIDTH_OUTLIER')
           .toList();
       expect(outlier, hasLength(1));
-      expect(outlier.single['module'], 'lanes');
+      expect(outlier.single['module'], 'lane');
       expect(outlier.single['severity'], 'warning');
       expect(outlier.single['lane_id'], 'L04');
       expect(outlier.single['message'], contains('0.638'));
