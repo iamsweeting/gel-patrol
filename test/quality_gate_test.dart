@@ -35,7 +35,7 @@ void main() {
     expect(c['glare'], 0.0);
     expect(c['geometry'], 0.0);
     expect(c['resolution'], 0.0);
-    expect(m['front_detectability'], 'absent');
+    expect(m['front_detectability'], 'unknown');
     expect(
       report.checks.where((check) => check.code == 'EXPOSURE').single.passed,
       isTrue,
@@ -88,7 +88,7 @@ void main() {
       'contrast',
       'resolution',
     });
-    expect(report.metrics['front_detectability'], 'absent');
+    expect(report.metrics['front_detectability'], 'unknown');
     expect(report.metrics['laplacian_variance'] as double, greaterThan(0));
     expect(report.checks.length, greaterThanOrEqualTo(7));
     final front = report.checks.where((check) => check.code == 'FRONT_ABSENT');
@@ -266,5 +266,27 @@ void main() {
     expect(gate(70, score), 'pass');
     // Veto only raises pass to warn; an existing reject stays reject.
     expect(gate(60, 40), 'reject');
+  });
+
+  test('P5-2e E4 frontDetectability=unknown、score=97 必须封顶 warn；clear 时 pass', () {
+    String gate(String front) => qualityGateStatus(
+      score: 97,
+      passScore: 80,
+      warnScore: 55,
+      frontDetectability: front,
+    );
+    expect(gate('unknown'), 'warn');
+    expect(gate('absent'), 'warn');
+    expect(gate('faint'), 'warn');
+    expect(gate('clear'), 'pass');
+    expect(
+      () => qualityGateStatus(
+        score: 97,
+        passScore: 80,
+        warnScore: 55,
+        frontDetectability: 'bogus',
+      ),
+      throwsArgumentError,
+    );
   });
 }

@@ -39,7 +39,7 @@ const double kContrastVetoThreshold = 70.0;
 /// Gate from score thresholds, then the front-detectability cap, then the
 /// contrast veto.
 ///
-/// A missing/faint front can never yield `pass`: temporary/manual front
+/// A missing/faint/unknown front can never yield `pass`: temporary/manual front
 /// confirmation is required before a pass is allowed. Contrast below 70 also
 /// raises the floor to `warn`, without upgrading an existing `reject`.
 String qualityGateStatus({
@@ -51,17 +51,20 @@ String qualityGateStatus({
 }) {
   if (frontDetectability != 'clear' &&
       frontDetectability != 'faint' &&
-      frontDetectability != 'absent') {
+      frontDetectability != 'absent' &&
+      frontDetectability != 'unknown') {
     throw ArgumentError.value(
       frontDetectability,
       'frontDetectability',
-      'must be clear, faint or absent',
+      'must be clear, faint, absent or unknown',
     );
   }
   var gate = score >= passScore
       ? 'pass'
       : (score >= warnScore ? 'warn' : 'reject');
-  if ((frontDetectability == 'absent' || frontDetectability == 'faint') &&
+  if ((frontDetectability == 'absent' ||
+          frontDetectability == 'faint' ||
+          frontDetectability == 'unknown') &&
       gate == 'pass') {
     gate = 'warn';
   }
@@ -112,7 +115,7 @@ double _gelAreaFraction(RectifiedImage r) {
 ///                           0 when no quad (fallback)
 ///   gel_short_side_px     = min(rectified gel width, rectified gel height)
 ///   laplacian_variance    = 4-neighbour Laplacian variance
-///   front_detectability   = always `absent` (front detector not implemented)
+///   front_detectability   = always `unknown` until P5-3
 ///
 /// Component formulas (each clamped to 0..100):
 ///   sharpness  = (lv - lv_zero) / (lv_full - lv_zero) * 100
@@ -291,7 +294,7 @@ QualityReport scoreQuality(RectifiedImage r, AnalysisParams p) {
   ].fold<double>(0.0, (sum, key) => sum + weights[key]! * components[key]!);
   final score = _clamp100(rawScore);
 
-  const frontDetectability = 'absent';
+  const frontDetectability = 'unknown';
   final passScore = p.number('quality.pass_score');
   final warnScore = p.number('quality.warn_score');
   if (passScore < warnScore) {
@@ -320,7 +323,7 @@ QualityReport scoreQuality(RectifiedImage r, AnalysisParams p) {
       passed: true,
       valueNumber: null,
       thresholdNumber: null,
-      message: 'front_detectability=absent; gate capped at warn '
+      message: 'front_detectability=unknown; gate capped at warn '
           '(front detection is not implemented)',
     ),
   ];

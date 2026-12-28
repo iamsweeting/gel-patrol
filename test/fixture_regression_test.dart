@@ -950,7 +950,7 @@ void main() {
         );
       }
       expect(quality.metrics.keys.toSet(), metricKeys, reason: name);
-      expect(quality.metrics['front_detectability'], 'absent', reason: name);
+      expect(quality.metrics['front_detectability'], 'unknown', reason: name);
       expect(quality.metrics['gel_short_side_px'], isA<int>(), reason: name);
       expect(quality.checks.length, greaterThanOrEqualTo(7), reason: name);
       final codes = quality.checks.map((check) => check.code).toList();
@@ -1248,7 +1248,7 @@ void main() {
         'calibration':
             'ed4c04e7e2d2d1d48d36865df2bbe97015271245d65939dffa7c45618c2e4a17',
         'quality':
-            '196b7572f509f731e51530a31e0f9db1cff53c08986db86245981c2a1e5a3ca0',
+            '38753d8909bf028e286e1300194e910821cb70ac629e415fc4f377079be78b8a',
       },
       l02: <String, String>{
         'lanes':
@@ -1258,7 +1258,7 @@ void main() {
         'calibration':
             '7d1413fd131939fa338b0ef73ce965a74ddbb49261bcf41b01e1c1e51765552e',
         'quality':
-            'eae7a89452aa0c27dea607d0b865bf6d6d05a55e6e73119012ab0182ce9fb210',
+            '2c9adc9bc3ff60664a5c6f849b188a8d64060954faa3f3e2c0ed5661eb521dc9',
       },
       l03: <String, String>{
         'lanes':
@@ -1268,7 +1268,7 @@ void main() {
         'calibration':
             'aef2271e00f665a1862449e7cfd0d8332dd26f9b8d5273281e165834daef4916',
         'quality':
-            '5c6d4240d257829d235e415c674f04af2ddfaa63587d7d8896f5ff36092fd525',
+            'f9d845fc2a67f5885108fb0253ca3e6c6370062c188e6095c494649e934d13c7',
       },
       l04: <String, String>{
         'lanes':
@@ -1279,7 +1279,7 @@ void main() {
             '74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b',
         // E3 归零 resolution；仅 L04 的 quality 块变化。
         'quality':
-            '0c60758051a057da822acf69c2d34a574710cb485db2e9b812a78e18bc4cc583',
+            '2cd0d041369ae5873e8c59d6bb3e2c03cc83d2824119fd1820c60796486a1e6f',
       },
       l05: <String, String>{
         'lanes':
@@ -1289,7 +1289,7 @@ void main() {
         'calibration':
             '7591abf0ddcd21e81ceec95f7498f07cb4464e3d8b133b7375477d5e3360b5ee',
         'quality':
-            'd5f50e14d20c0e6613877b4d7e4a870889cf685091fdf84176977900b0c063f0',
+            '6cbb9f5430d3718a42aac04283d6a7071b951c4eb5780f78aef2c3f15ba6b522',
       },
     };
     Object? canonical(Object? value) {
@@ -1443,6 +1443,29 @@ void main() {
         reason: name,
       );
       expect(quality.components['resolution'], greaterThan(0), reason: name);
+    }
+  });
+
+  test('P5-2e E4 五图 front_detectability=unknown；E3 后 score/gate 零变化', () {
+    const expectedScore = <String, double>{
+      l01: 97.98212147697441,
+      l02: 98.88360301167457,
+      l03: 84.05312523273511,
+      l04: 38.01958629711443,
+      l05: 95.66972708563853,
+    };
+    const expectedGate = <String, String>{
+      l01: 'warn',
+      l02: 'warn',
+      l03: 'warn',
+      l04: 'reject',
+      l05: 'warn',
+    };
+    for (final name in allFixtureRawNames) {
+      final quality = runs[name]!.quality!;
+      expect(quality.metrics['front_detectability'], 'unknown', reason: name);
+      expect(quality.score, closeTo(expectedScore[name]!, 1e-9), reason: name);
+      expect(quality.gateStatus, expectedGate[name], reason: name);
     }
   });
 }
