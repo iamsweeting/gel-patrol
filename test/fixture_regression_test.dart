@@ -1150,4 +1150,55 @@ void main() {
       );
     }
   });
+
+  test('P5-2d T4 五图 contrast 否决：score/gate 零变化，L01/L02/L05 无 VETO，L03/L04 有 VETO 且 L04 仍 reject', () {
+    const expectedScore = <String, double>{
+      l01: 97.98212147697441,
+      l02: 98.88360301167457,
+      l03: 84.05312523273511,
+      l04: 41.352919630447765,
+      l05: 95.66972708563853,
+    };
+    const expectedGate = <String, String>{
+      l01: 'warn',
+      l02: 'warn',
+      l03: 'warn',
+      l04: 'reject',
+      l05: 'warn',
+    };
+    const expectedContrast = <String, double>{
+      l01: 88.1085338474889,
+      l02: 94.78487057836821,
+      l03: 64.1468479595547,
+      l04: 69.78279753631843,
+      l05: 77.20081208703014,
+    };
+    for (final name in allFixtureRawNames) {
+      final run = runs[name]!;
+      final quality = run.quality!;
+      final contrast = quality.components['contrast']!;
+      expect(contrast, closeTo(expectedContrast[name]!, 1e-12), reason: name);
+      expect(quality.score, closeTo(expectedScore[name]!, 1e-9), reason: name);
+      expect(quality.gateStatus, expectedGate[name], reason: name);
+      final vetoes = quality.checks
+          .where((check) => check.code == 'CONTRAST_VETO')
+          .toList();
+      final expectVeto = name == l03 || name == l04;
+      expect(vetoes, hasLength(expectVeto ? 1 : 0), reason: name);
+      if (expectVeto) {
+        final veto = vetoes.single;
+        expect(veto.severity, 'warn', reason: name);
+        expect(veto.passed, isFalse, reason: name);
+        expect(veto.valueNumber, closeTo(contrast, 1e-12), reason: name);
+        expect(veto.thresholdNumber, 70, reason: name);
+        expect(veto.message, isNotEmpty, reason: name);
+        expect(quality.checks.last.code, 'CONTRAST_VETO', reason: name);
+      }
+      expect(
+        quality.warningsAcknowledged,
+        expectedGate[name] == 'warn',
+        reason: name,
+      );
+    }
+  });
 }

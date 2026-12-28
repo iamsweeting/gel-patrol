@@ -33,15 +33,21 @@ double laplacianVariance(Gray8Image gray) {
 
 double _clamp100(double value) => value.clamp(0.0, 100.0).toDouble();
 
-/// Gate from score thresholds, then the front-detectability cap.
+/// Contrast component veto threshold (P5-2d T4).
+const double kContrastVetoThreshold = 70.0;
+
+/// Gate from score thresholds, then the front-detectability cap, then the
+/// contrast veto.
 ///
 /// A missing/faint front can never yield `pass`: temporary/manual front
-/// confirmation is required before a pass is allowed.
+/// confirmation is required before a pass is allowed. Contrast below 70 also
+/// raises the floor to `warn`, without upgrading an existing `reject`.
 String qualityGateStatus({
   required double score,
   required double passScore,
   required double warnScore,
   required String frontDetectability,
+  double? contrast,
 }) {
   if (frontDetectability != 'clear' &&
       frontDetectability != 'faint' &&
@@ -56,6 +62,11 @@ String qualityGateStatus({
       ? 'pass'
       : (score >= warnScore ? 'warn' : 'reject');
   if ((frontDetectability == 'absent' || frontDetectability == 'faint') &&
+      gate == 'pass') {
+    gate = 'warn';
+  }
+  if (contrast != null &&
+      contrast < kContrastVetoThreshold &&
       gate == 'pass') {
     gate = 'warn';
   }
@@ -292,6 +303,7 @@ QualityReport scoreQuality(RectifiedImage r, AnalysisParams p) {
     passScore: passScore,
     warnScore: warnScore,
     frontDetectability: frontDetectability,
+    contrast: contrast,
   );
 
   final checks = <QualityCheck>[
@@ -311,6 +323,19 @@ QualityReport scoreQuality(RectifiedImage r, AnalysisParams p) {
           '(front detection is not implemented)',
     ),
   ];
+  if (contrast < kContrastVetoThreshold) {
+    checks.add(
+      QualityCheck(
+        code: 'CONTRAST_VETO',
+        severity: 'warn',
+        passed: false,
+        valueNumber: contrast,
+        thresholdNumber: kContrastVetoThreshold,
+        message: 'contrast ${contrast.toStringAsFixed(2)} is below 70; '
+            'gate is at least warn',
+      ),
+    );
+  }
 
   return QualityReport(
     score: score,

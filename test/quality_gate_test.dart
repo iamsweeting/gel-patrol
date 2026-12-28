@@ -224,4 +224,40 @@ void main() {
     expect(gate(95.0, 'faint'), 'warn');
     expect(gate(40.0, 'absent'), 'reject');
   });
+
+  test('P5-2d T4 contrast=65 其余分项 100、score≥80、front=clear 时 gate 不得 pass', () {
+    const components = <String, double>{
+      'sharpness': 100,
+      'exposure': 100,
+      'glare': 100,
+      'geometry': 100,
+      'contrast': 65,
+      'resolution': 100,
+    };
+    const weights = <String, double>{
+      'sharpness': 0.25,
+      'exposure': 0.20,
+      'glare': 0.15,
+      'geometry': 0.15,
+      'contrast': 0.15,
+      'resolution': 0.10,
+    };
+    final score = components.entries
+        .map((entry) => entry.value * weights[entry.key]!)
+        .reduce((a, b) => a + b);
+    expect(score, closeTo(94.75, 1e-12));
+    expect(score, greaterThanOrEqualTo(80));
+    String gate(double contrast, double score) => qualityGateStatus(
+      score: score,
+      passScore: 80,
+      warnScore: 55,
+      frontDetectability: 'clear',
+      contrast: contrast,
+    );
+    expect(gate(65, score), 'warn');
+    expect(gate(69.999, score), 'warn');
+    expect(gate(70, score), 'pass');
+    // Veto only raises pass to warn; an existing reject stays reject.
+    expect(gate(60, 40), 'reject');
+  });
 }

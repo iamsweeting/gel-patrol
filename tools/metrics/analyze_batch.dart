@@ -10,6 +10,23 @@ import 'package:gel_patrol/processor/dart_gel_processor.dart';
 import 'package:gel_patrol/processor/gel_processor.dart';
 import 'package:path/path.dart' as p;
 
+/// Formats one batch stdout line. Printing only: it never changes analysis
+/// values. A rejected calibration keeps its diagnostic r2 but is clearly
+/// marked fit=rejected plus a trailing (rejected) warning.
+String formatBatchLine({
+  required String fileName,
+  required int laneCount,
+  required int bandCount,
+  required String overallStatus,
+  required String? fitStatus,
+  required double? r2,
+}) {
+  final fit = fitStatus ?? 'null';
+  final rejectedMarker = fit == 'rejected' ? ' (rejected)' : '';
+  return '$fileName: lanes=$laneCount bands=$bandCount '
+      'overall=$overallStatus fit=$fit r2=${r2 ?? 'null'}$rejectedMarker';
+}
+
 Future<void> main(List<String> arguments) async {
   var rawDir = 'fixtures/raw';
   var outDir = 'tools/metrics/out/batch';
@@ -73,8 +90,14 @@ Future<void> main(List<String> arguments) async {
       ),
     );
     stdout.writeln(
-      '${p.basename(file.path)}: lanes=${run.laneCount} bands=${run.bandCount} '
-      'overall=${run.overallStatus.wireName} r2=${run.calibration?.r2}',
+      formatBatchLine(
+        fileName: p.basename(file.path),
+        laneCount: run.laneCount,
+        bandCount: run.bandCount,
+        overallStatus: run.overallStatus.wireName,
+        fitStatus: run.calibration?.fitStatus.name,
+        r2: run.calibration?.r2,
+      ),
     );
   }
 }
