@@ -5,12 +5,36 @@
     "sha256_12": "a1b2c3d4e5f6"
   },
   "quality": {
-    "overexposed_fraction": 0.01,
-    "blur": 185.0,
-    "contrast": 0.72,
-    "tilt_angle_deg": 1.2,
     "score": 88.0,
-    "gate_status": "pass"
+    "gate_status": "warn",
+    "warnings_acknowledged": true,
+    "components": {
+      "sharpness": 90.0,
+      "exposure": 90.0,
+      "glare": 90.0,
+      "geometry": 100.0,
+      "contrast": 80.0,
+      "resolution": 70.0
+    },
+    "metrics": {
+      "laplacian_variance": 185.0,
+      "clipped_high_fraction": 0.01,
+      "clipped_low_fraction": 0.02,
+      "glare_fraction": 0.015,
+      "snr_db": 12.0,
+      "gel_area_fraction": 0.4,
+      "gel_short_side_px": 300,
+      "front_detectability": "absent"
+    },
+    "checks": [
+      {"code": "SHARPNESS", "severity": "info", "passed": true, "value_number": 90.0, "threshold_number": 0.0, "message": "sharpness component score 90.0/100"},
+      {"code": "EXPOSURE", "severity": "info", "passed": true, "value_number": 90.0, "threshold_number": 0.0, "message": "exposure component score 90.0/100"},
+      {"code": "GLARE", "severity": "info", "passed": true, "value_number": 90.0, "threshold_number": 0.0, "message": "glare component score 90.0/100"},
+      {"code": "GEOMETRY", "severity": "info", "passed": true, "value_number": 100.0, "threshold_number": 0.0, "message": "geometry component score 100.0/100"},
+      {"code": "CONTRAST", "severity": "info", "passed": true, "value_number": 80.0, "threshold_number": 0.0, "message": "contrast component score 80.0/100"},
+      {"code": "RESOLUTION", "severity": "info", "passed": true, "value_number": 70.0, "threshold_number": 0.0, "message": "resolution component score 70.0/100"},
+      {"code": "FRONT_ABSENT", "severity": "warning", "passed": true, "value_number": null, "threshold_number": null, "message": "front_detectability=absent; gate capped at warn"}
+    ]
   },
   "top_ref_y_px": 100.0,
   "dye_front_y_px": 500.0,

@@ -39,7 +39,7 @@ Future<void> main() async {
         'r2=${curve?.r2} a=${curve?.a} b=${curve?.b} fit=${curve?.fitStatus.name} '
         'overall=${run.overallStatus.wireName} unit=${run.unit} assay=${run.assayType}\n'
         '  quality score=${run.quality?.score} gate=${run.quality?.gateStatus} '
-        'blur=${run.quality?.blur} metrics=${run.quality?.metrics}\n'
+        'components=${run.quality?.components} metrics=${run.quality?.metrics}\n'
         '  statusReasons=${run.statusReasons}',
       );
       for (final lane in run.lanes) {

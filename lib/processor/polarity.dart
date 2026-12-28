@@ -335,16 +335,16 @@ RectifiedImage applyPolarityGray(
 );
 
 /// Attach polarity diagnostics to a quality report without touching the
-/// serialized DATA shape.
+/// serialized DATA shape (diagnostics are internal and never serialized).
 QualityReport attachPolarityMetrics(
   QualityReport report,
   PolarityDecision decision,
 ) => QualityReport(
-  overexposedFraction: report.overexposedFraction,
-  blur: report.blur,
-  contrast: report.contrast,
-  tiltAngleDeg: report.tiltAngleDeg,
   score: report.score,
   gateStatus: report.gateStatus,
-  metrics: <String, Object?>{...report.metrics, ...decision.metrics},
+  warningsAcknowledged: report.warningsAcknowledged,
+  components: report.components,
+  metrics: report.metrics,
+  checks: report.checks,
+  diagnostics: <String, Object?>{...report.diagnostics, ...decision.metrics},
 );

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gel_patrol/domain/calibration_builder.dart';
 import 'package:gel_patrol/domain/ladders.dart';
 import 'package:gel_patrol/domain/models/analysis_run.dart';
 import 'package:gel_patrol/domain/models/band.dart';
@@ -188,5 +189,121 @@ void main() {
     expect(restored.calibration!.anchors.length, calibration.anchors.length);
     expect(restored.calibration!.ladderId, calibration.ladderId);
     expect(restored.calibration!.toJson()['anchors'], anchorsJson);
+  });
+
+  test('P5-2b3 anchors 过滤显式 matched：excluded 已知值带不入 anchors、n_anchors 不变且保留 marker_value_*', () {
+    Band markerBand({
+      required String bandId,
+      required double y,
+      required double rf,
+      required double size,
+      required MarkerMatchStatus status,
+    }) => Band(
+      laneIndex: 1,
+      laneId: 'L01',
+      bandId: bandId,
+      yTop: y - 1,
+      yBottom: y + 1,
+      yCenter: y,
+      rf: rf,
+      centerSPx: y,
+      integrationStartSPx: y - 1,
+      integrationEndSPx: y + 1,
+      rfStatus: RfStatus.provisional,
+      areaAu: 100,
+      peakHeight: 50,
+      sizeValue: null,
+      unit: 'bp',
+      sizeStatus: SizeStatus.markerAssigned,
+      quantStatus: QuantStatus.notApplicable,
+      relativePercent: null,
+      markerKnownSize: size,
+      markerMatchStatus: status,
+    );
+    final lane = Lane(
+      index: 1,
+      xLeft: 0,
+      xRight: 100,
+      xCenter: 50,
+      role: LaneRole.marker,
+      sampleId: null,
+      bandCount: 4,
+      frontSource: FrontSource.provisionalBottom,
+      topRefY: 0,
+      dyeFrontY: 400,
+      centerlinePx: <List<double>>[
+        <double>[50, 0],
+        <double>[50, 400],
+      ],
+    );
+    final ladder = LadderDefinition(
+      id: 'test_ladder',
+      name: 'Test ladder',
+      unit: 'bp',
+      minAnchors: 2,
+      bandsTopToBottom: const <double?>[400, 200, 100, 50],
+    );
+    final matched = <Band>[
+      markerBand(
+        bandId: 'L01_B01',
+        y: 100,
+        rf: 0.25,
+        size: 400,
+        status: MarkerMatchStatus.matched,
+      ),
+      markerBand(
+        bandId: 'L01_B02',
+        y: 200,
+        rf: 0.50,
+        size: 200,
+        status: MarkerMatchStatus.matched,
+      ),
+      markerBand(
+        bandId: 'L01_B03',
+        y: 300,
+        rf: 0.75,
+        size: 100,
+        status: MarkerMatchStatus.matched,
+      ),
+    ];
+    final excluded = markerBand(
+      bandId: 'L01_B04',
+      y: 400,
+      rf: 0.95,
+      size: 50,
+      status: MarkerMatchStatus.excluded,
+    );
+    CalibrationBuildResult build(List<Band> bands) =>
+        buildSingleLadderCalibration(
+          lanes: <Lane>[lane],
+          bands: bands,
+          ladderByMarkerLane: <int, LadderDefinition>{1: ladder},
+          unit: 'bp',
+          r2Threshold: 0.95,
+          extrapolationMarginRf: 0.05,
+        );
+    final matchedOnly = build(matched);
+    final withExcluded = build(<Band>[...matched, excluded]);
+    expect(matchedOnly.curve!.nAnchors, 3);
+    expect(withExcluded.curve!.nAnchors, 3);
+    expect(
+      withExcluded.curve!.nAnchors,
+      matchedOnly.curve!.nAnchors,
+      reason: 'an excluded known-value band must not change n_anchors',
+    );
+    expect(
+      withExcluded.curve!.anchors.map((anchor) => anchor.bandId).toList(),
+      <String>['L01_B01', 'L01_B02', 'L01_B03'],
+    );
+    expect(
+      withExcluded.curve!.anchors.any((anchor) => anchor.bandId == 'L01_B04'),
+      isFalse,
+    );
+    // The excluded band keeps its own marker_value_* diagnostic.
+    expect(excluded.markerMatchStatus, MarkerMatchStatus.excluded);
+    expect(excluded.markerValueBp, 50);
+    expect(excluded.markerValueKda, isNull);
+    expect(excluded.toJson()['marker_value_bp'], 50);
+    expect(excluded.toJson()['marker_match_status'], 'excluded');
   });
 }

@@ -47,12 +47,27 @@ AnalysisRun sampleRun() => AnalysisRun(
   statusReasons: const <String>['front_provisional'],
   mainBandIndexByLane: const <int, int?>{1: null},
   quality: const QualityReport(
-    overexposedFraction: 0.01,
-    blur: 38.0,
-    contrast: 0.2,
-    tiltAngleDeg: 0.0,
-    score: 0.7,
+    score: 70.0,
     gateStatus: 'warn',
+    warningsAcknowledged: true,
+    components: <String, double>{
+      'sharpness': 70.0,
+      'exposure': 70.0,
+      'glare': 70.0,
+      'geometry': 70.0,
+      'contrast': 70.0,
+      'resolution': 70.0,
+    },
+    metrics: <String, Object?>{
+      'laplacian_variance': 38.0,
+      'clipped_high_fraction': 0.01,
+      'clipped_low_fraction': 0.01,
+      'glare_fraction': 0.02,
+      'snr_db': 1.0,
+      'gel_area_fraction': 0.5,
+      'gel_short_side_px': 300,
+      'front_detectability': 'absent',
+    },
   ),
 );
 

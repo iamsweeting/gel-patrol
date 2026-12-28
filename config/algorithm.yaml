@@ -113,40 +113,16 @@ params:
     value: 20
     status: uncalibrated
     calibration_gel_ids: []
-  quality.min_score:
-    value: 0.55
+  quality.pass_score:
+    value: 80
     status: uncalibrated
     calibration_gel_ids: []
   quality.warn_score:
-    value: 0.75
+    value: 55
     status: uncalibrated
     calibration_gel_ids: []
   quality.blur_laplacian_min:
     value: 0.5
-    status: uncalibrated
-    calibration_gel_ids: []
-  quality.background_cv_max:
-    value: 1.0
-    status: uncalibrated
-    calibration_gel_ids: []
-  quality.saturation_fraction_max:
-    value: 0.02
-    status: uncalibrated
-    calibration_gel_ids: []
-  quality.weights.sharpness:
-    value: 0.3
-    status: uncalibrated
-    calibration_gel_ids: []
-  quality.weights.background:
-    value: 0.3
-    status: uncalibrated
-    calibration_gel_ids: []
-  quality.weights.front:
-    value: 0.2
-    status: uncalibrated
-    calibration_gel_ids: []
-  quality.weights.saturation:
-    value: 0.2
     status: uncalibrated
     calibration_gel_ids: []
   quality.blur_laplacian_full:
@@ -155,6 +131,50 @@ params:
     calibration_gel_ids: []
   quality.background_quantile:
     value: 0.5
+    status: uncalibrated
+    calibration_gel_ids: []
+  quality.background_cv_full:
+    value: 0.1
+    status: uncalibrated
+    calibration_gel_ids: []
+  quality.background_cv_zero:
+    value: 1.0
+    status: uncalibrated
+    calibration_gel_ids: []
+  quality.glare_zero_fraction:
+    value: 0.5
+    status: uncalibrated
+    calibration_gel_ids: []
+  quality.resolution_zero_px:
+    value: 150
+    status: uncalibrated
+    calibration_gel_ids: []
+  quality.resolution_full_px:
+    value: 600
+    status: uncalibrated
+    calibration_gel_ids: []
+  quality.weights.sharpness:
+    value: 0.25
+    status: uncalibrated
+    calibration_gel_ids: []
+  quality.weights.exposure:
+    value: 0.2
+    status: uncalibrated
+    calibration_gel_ids: []
+  quality.weights.glare:
+    value: 0.15
+    status: uncalibrated
+    calibration_gel_ids: []
+  quality.weights.geometry:
+    value: 0.15
+    status: uncalibrated
+    calibration_gel_ids: []
+  quality.weights.contrast:
+    value: 0.15
+    status: uncalibrated
+    calibration_gel_ids: []
+  quality.weights.resolution:
+    value: 0.1
     status: uncalibrated
     calibration_gel_ids: []
   marker.min_band_count:

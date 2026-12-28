@@ -28,10 +28,27 @@ RectifiedImage rectifiedFromGray(Gray8Image gray) => RectifiedImage(
 );
 
 const QualityReport emptyReport = QualityReport(
-  overexposedFraction: 0,
-  blur: 0,
-  contrast: 0,
-  tiltAngleDeg: 0,
+  score: 0,
+  gateStatus: 'reject',
+  warningsAcknowledged: false,
+  components: <String, double>{
+    'sharpness': 0,
+    'exposure': 0,
+    'glare': 0,
+    'geometry': 0,
+    'contrast': 0,
+    'resolution': 0,
+  },
+  metrics: <String, Object?>{
+    'laplacian_variance': 0.0,
+    'clipped_high_fraction': 0.0,
+    'clipped_low_fraction': 0.0,
+    'glare_fraction': 0.0,
+    'snr_db': 0.0,
+    'gel_area_fraction': 0.0,
+    'gel_short_side_px': 0,
+    'front_detectability': 'absent',
+  },
 );
 
 void main() {
@@ -69,8 +86,8 @@ void main() {
         // The handed-off gray image is the inverted one: 255 - G8.
         expect(decision.gray8.rows, stage.rectified.gray8.inverted().rows);
         final report = attachPolarityMetrics(emptyReport, decision);
-        expect(report.metrics['bright_mass'], decision.brightMass);
-        expect(report.metrics['dark_mass'], decision.darkMass);
+        expect(report.diagnostics['bright_mass'], decision.brightMass);
+        expect(report.diagnostics['dark_mass'], decision.darkMass);
         expect(report.toJson().containsKey('bright_mass'), isFalse);
       }
     });
@@ -84,8 +101,8 @@ void main() {
       expect(stage.polarity.brightMass.isFinite, isTrue);
       expect(stage.polarity.darkMass.isFinite, isTrue);
       final report = attachPolarityMetrics(emptyReport, stage.polarity);
-      expect(report.metrics['polarity'], 'dark_bands_on_bright');
-      expect(report.metrics['polarity_reason'], contains('dark_mass='));
+      expect(report.diagnostics['polarity'], 'dark_bands_on_bright');
+      expect(report.diagnostics['polarity_reason'], contains('dark_mass='));
     });
 
     test('L04 不强制结论，但记录 polarity、两个 mass、reason 与 warnings', () async {
@@ -112,9 +129,9 @@ void main() {
       for (final name in allFixtureRawNames) {
         final stage = cached[name]!;
         final report = attachPolarityMetrics(emptyReport, stage.polarity);
-        expect(report.metrics['bright_mass'], isA<double>(), reason: name);
-        expect(report.metrics['dark_mass'], isA<double>(), reason: name);
-        expect(report.metrics['polarity_reason'], isA<String>(), reason: name);
+        expect(report.diagnostics['bright_mass'], isA<double>(), reason: name);
+        expect(report.diagnostics['dark_mass'], isA<double>(), reason: name);
+        expect(report.diagnostics['polarity_reason'], isA<String>(), reason: name);
         expect(stage.polarity.metrics['polarity'], stage.polarity.polarity);
       }
     });

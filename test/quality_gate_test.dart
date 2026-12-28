@@ -17,62 +17,211 @@ void main() {
     };
   });
 
-  test('L04 负向样本：gate_status=reject 且 score<0.55（不得 pass）', () {
+  test('L04 负向样本：gate_status=reject 且 score<55，曝光/眩光/几何是主因', () {
     final stage = stages[l04]!;
     final report = scoreQuality(stage.normalized, params);
     expect(report.gateStatus, isNot('pass'));
     expect(report.gateStatus, 'reject');
-    expect(report.score, isNotNull);
-    expect(report.score!, lessThan(params.number('quality.min_score')));
-    expect(report.score!, lessThan(0.55));
-    // The damaged page: massive saturated white page, high background CV,
-    // no reliable front -> rejection is explainable from the component scores.
-    expect(report.metrics['saturated_fraction'] as double, greaterThan(0.5));
-    expect(report.metrics['score_saturation'], 0.0);
-    expect(report.metrics['front_detectability'], 'absent');
+    expect(report.score, inInclusiveRange(0, 100));
+    expect(report.score, lessThan(params.number('quality.warn_score')));
+    expect(report.score, lessThan(55));
+    expect(report.warningsAcknowledged, isFalse);
+    final c = report.components;
+    final m = report.metrics;
+    expect(m['clipped_high_fraction'] as double, greaterThan(0.5));
+    expect(m['glare_fraction'] as double, greaterThan(0.5));
+    expect(m['gel_area_fraction'], 0.0);
+    expect(c['exposure']!, lessThan(20));
+    expect(c['glare'], 0.0);
+    expect(c['geometry'], 0.0);
+    expect(c['resolution']!, closeTo((300 - 150) / (600 - 150) * 100, 1e-9));
+    expect(m['front_detectability'], 'absent');
+    expect(
+      report.checks.where((check) => check.code == 'EXPOSURE').single.passed,
+      isTrue,
+    );
+    expect(
+      report.checks.where((check) => check.code == 'GLARE').single.passed,
+      isFalse,
+    );
+    expect(
+      report.checks.where((check) => check.code == 'GEOMETRY').single.passed,
+      isFalse,
+    );
+    expect(
+      report.checks.where((check) => check.code == 'FRONT_ABSENT').single.passed,
+      isTrue,
+    );
   });
 
-  test('L02 主力图：gate_status 必须是 pass 或 warn（实测 warn, score≥0.55）', () {
+  test('L02 主力图：新口径 score≥80 但 front=absent 封顶 warn，warnings_acknowledged=true', () {
     final stage = stages[l02]!;
     final report = scoreQuality(stage.normalized, params);
     expect(report.gateStatus, anyOf('pass', 'warn'));
     expect(report.gateStatus, 'warn');
-    expect(report.score, isNotNull);
-    expect(report.score!, greaterThanOrEqualTo(params.number('quality.min_score')));
-    expect(report.score!, greaterThanOrEqualTo(0.55));
-    expect(report.metrics['laplacian_variance'], isA<double>());
-    expect(report.metrics['background_cv'], isA<double>());
-    expect(report.metrics['saturated_fraction'], isA<double>());
+    expect(report.score, greaterThanOrEqualTo(params.number('quality.pass_score')));
+    expect(report.score, greaterThanOrEqualTo(80));
+    expect(report.score, inInclusiveRange(0, 100));
+    expect(report.warningsAcknowledged, isTrue);
+    expect(report.metrics.keys.toSet(), <String>{
+      'laplacian_variance',
+      'clipped_high_fraction',
+      'clipped_low_fraction',
+      'glare_fraction',
+      'snr_db',
+      'gel_area_fraction',
+      'gel_short_side_px',
+      'front_detectability',
+    });
+    expect(report.components.keys.toSet(), <String>{
+      'sharpness',
+      'exposure',
+      'glare',
+      'geometry',
+      'contrast',
+      'resolution',
+    });
+    expect(report.metrics['front_detectability'], 'absent');
     expect(report.metrics['laplacian_variance'] as double, greaterThan(0));
+    expect(report.checks.length, greaterThanOrEqualTo(7));
+    final front = report.checks.where((check) => check.code == 'FRONT_ABSENT');
+    expect(front, hasLength(1));
+    expect(front.single.passed, isTrue);
+    expect(front.single.valueNumber, isNull);
+    expect(front.single.thresholdNumber, isNull);
   });
 
-  test('质量分由 yaml 权重线性合成，四项分项均在 0..1', () {
+  test('质量分由 yaml 六个权重线性合成，六分项 0..100 且公式逐项可复算', () {
     final stage = stages[l02]!;
     final report = scoreQuality(stage.normalized, params);
+    final c = report.components;
     final m = report.metrics;
-    double scoreOf(String key) => (m[key] as num).toDouble();
+    double n(String key) => (m[key] as num).toDouble();
+    double clamp100(double value) => value.clamp(0.0, 100.0).toDouble();
     for (final key in <String>[
-      'score_sharpness',
-      'score_background',
-      'score_front',
-      'score_saturation',
+      'sharpness',
+      'exposure',
+      'glare',
+      'geometry',
+      'contrast',
+      'resolution',
     ]) {
-      expect(scoreOf(key), inInclusiveRange(0, 1), reason: key);
+      expect(c[key], isNotNull, reason: key);
+      expect(c[key]!, inInclusiveRange(0, 100), reason: key);
     }
-    final recomputed =
-        params.number('quality.weights.sharpness') * scoreOf('score_sharpness') +
-        params.number('quality.weights.background') * scoreOf('score_background') +
-        params.number('quality.weights.front') * scoreOf('score_front') +
-        params.number('quality.weights.saturation') * scoreOf('score_saturation');
-    expect(report.score!, closeTo(recomputed, 1e-12));
-    final weights = <double>[
-      params.number('quality.weights.sharpness'),
-      params.number('quality.weights.background'),
-      params.number('quality.weights.front'),
-      params.number('quality.weights.saturation'),
-    ];
-    expect(weights.reduce((a, b) => a + b), closeTo(1.0, 1e-12));
-    // Gate threshold ordering comes from the two configured cut scores.
-    expect(params.number('quality.min_score'), lessThan(params.number('quality.warn_score')));
+    final lvZero = params.number('quality.blur_laplacian_min');
+    final lvFull = params.number('quality.blur_laplacian_full');
+    expect(lvZero, 0.5);
+    expect(lvFull, 3.5);
+    expect(
+      c['sharpness']!,
+      closeTo(
+        clamp100((n('laplacian_variance') - lvZero) / (lvFull - lvZero) * 100),
+        1e-12,
+      ),
+    );
+    expect(
+      c['exposure']!,
+      closeTo(
+        clamp100(
+          100 *
+              (1 -
+                  n('clipped_high_fraction') -
+                  n('clipped_low_fraction')),
+        ),
+        1e-12,
+      ),
+    );
+    expect(
+      c['glare']!,
+      closeTo(
+        clamp100(
+          100 *
+              (1 - n('glare_fraction') /
+                  params.number('quality.glare_zero_fraction')),
+        ),
+        1e-12,
+      ),
+    );
+    expect(c['geometry']!, closeTo(100, 1e-12));
+    final cv = report.diagnostics['background_cv'] as double;
+    expect(
+      c['contrast']!,
+      closeTo(
+        clamp100(
+          (params.number('quality.background_cv_zero') - cv) /
+              (params.number('quality.background_cv_zero') -
+                  params.number('quality.background_cv_full')) *
+              100,
+        ),
+        1e-12,
+      ),
+    );
+    expect(
+      c['resolution']!,
+      closeTo(
+        clamp100(
+          (n('gel_short_side_px') - params.number('quality.resolution_zero_px')) /
+              (params.number('quality.resolution_full_px') -
+                  params.number('quality.resolution_zero_px')) *
+              100,
+        ),
+        1e-12,
+      ),
+    );
+
+    final weights = <String, double>{
+      'sharpness': params.number('quality.weights.sharpness'),
+      'exposure': params.number('quality.weights.exposure'),
+      'glare': params.number('quality.weights.glare'),
+      'geometry': params.number('quality.weights.geometry'),
+      'contrast': params.number('quality.weights.contrast'),
+      'resolution': params.number('quality.weights.resolution'),
+    };
+    expect(weights, <String, double>{
+      'sharpness': 0.25,
+      'exposure': 0.20,
+      'glare': 0.15,
+      'geometry': 0.15,
+      'contrast': 0.15,
+      'resolution': 0.10,
+    });
+    expect(weights.values.reduce((a, b) => a + b), closeTo(1.0, 1e-12));
+    final recomputed = weights.entries
+        .map((entry) => entry.value * c[entry.key]!)
+        .reduce((a, b) => a + b);
+    expect(report.score, closeTo(recomputed, 1e-12));
+    expect(params.number('quality.pass_score'), 80);
+    expect(params.number('quality.warn_score'), 55);
+
+    // Old four-component/0..1 keys are gone; only the new six-component set
+    // exists in the effective config.
+    for (final oldKey in <String>[
+      'quality.min_score',
+      'quality.saturation_fraction_max',
+      'quality.background_cv_max',
+      'quality.weights.background',
+      'quality.weights.front',
+      'quality.weights.saturation',
+    ]) {
+      expect(params.params.containsKey(oldKey), isFalse, reason: oldKey);
+    }
+  });
+
+  test('门禁阈值与 front 封顶：80 pass、55 warn、其余 reject；absent/faint 永不为 pass', () {
+    String gate(double score, String front) => qualityGateStatus(
+      score: score,
+      passScore: params.number('quality.pass_score'),
+      warnScore: params.number('quality.warn_score'),
+      frontDetectability: front,
+    );
+    expect(gate(80.0, 'clear'), 'pass');
+    expect(gate(100.0, 'clear'), 'pass');
+    expect(gate(79.999, 'clear'), 'warn');
+    expect(gate(55.0, 'clear'), 'warn');
+    expect(gate(54.999, 'clear'), 'reject');
+    expect(gate(95.0, 'absent'), 'warn');
+    expect(gate(95.0, 'faint'), 'warn');
+    expect(gate(40.0, 'absent'), 'reject');
   });
 }

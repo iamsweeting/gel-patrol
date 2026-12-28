@@ -165,10 +165,10 @@ void main() {
   test('L04：gate_status != pass 或 score<0.55；检出泳道数≤3', () {
     final run = runs[l04]!;
     final gate = run.quality!.gateStatus;
-    final score = run.quality!.score!;
-    expect(gate != 'pass' || score < 0.55, isTrue);
+    final score = run.quality!.score;
+    expect(gate != 'pass' || score < 55, isTrue);
     expect(gate, 'reject');
-    expect(score, lessThan(0.55));
+    expect(score, lessThan(55));
     expect(run.laneCount, lessThanOrEqualTo(3));
     expect(run.laneCount, 2);
     expect(run.lanes.where((lane) => lane.role == LaneRole.marker), isEmpty);
@@ -190,9 +190,9 @@ void main() {
         run.bandCount,
       );
       final quality = run.quality!;
-      expect(quality.metrics['bright_mass'], isA<double>(), reason: name);
-      expect(quality.metrics['dark_mass'], isA<double>(), reason: name);
-      expect(quality.metrics['polarity_reason'], isA<String>(), reason: name);
+      expect(quality.diagnostics['bright_mass'], isA<double>(), reason: name);
+      expect(quality.diagnostics['dark_mass'], isA<double>(), reason: name);
+      expect(quality.diagnostics['polarity_reason'], isA<String>(), reason: name);
       expect(quality.gateStatus, isNotNull, reason: name);
       // Params are still uncalibrated; that fact must not suppress numbers.
       expect(run.paramsCalibrationStatus.wireName, 'uncalibrated', reason: name);
@@ -888,6 +888,134 @@ void main() {
           isFalse,
           reason: name,
         );
+      }
+    }
+  });
+
+  test('P5-2b3 五图 quality：六分项/八指标/checks 与 score 0–100、gate、warnings_acknowledged', () {
+    const expectedScore = <String, double>{
+      l01: 97.98212147697441,
+      l02: 98.88360301167457,
+      l03: 84.05312523273511,
+      l04: 41.352919630447765,
+      l05: 95.66972708563853,
+    };
+    const expectedGate = <String, String>{
+      l01: 'warn',
+      l02: 'warn',
+      l03: 'warn',
+      l04: 'reject',
+      l05: 'warn',
+    };
+    const componentKeys = <String>{
+      'sharpness',
+      'exposure',
+      'glare',
+      'geometry',
+      'contrast',
+      'resolution',
+    };
+    const metricKeys = <String>{
+      'laplacian_variance',
+      'clipped_high_fraction',
+      'clipped_low_fraction',
+      'glare_fraction',
+      'snr_db',
+      'gel_area_fraction',
+      'gel_short_side_px',
+      'front_detectability',
+    };
+    for (final name in allFixtureRawNames) {
+      final run = runs[name]!;
+      final quality = run.quality!;
+      expect(quality.score, closeTo(expectedScore[name]!, 1e-9), reason: name);
+      expect(quality.score, inInclusiveRange(0, 100), reason: name);
+      expect(quality.gateStatus, expectedGate[name], reason: name);
+      expect(
+        quality.warningsAcknowledged,
+        quality.gateStatus == 'warn',
+        reason: name,
+      );
+      expect(quality.components.keys.toSet(), componentKeys, reason: name);
+      for (final entry in quality.components.entries) {
+        expect(
+          entry.value,
+          inInclusiveRange(0, 100),
+          reason: '$name component ${entry.key}',
+        );
+      }
+      expect(quality.metrics.keys.toSet(), metricKeys, reason: name);
+      expect(quality.metrics['front_detectability'], 'absent', reason: name);
+      expect(quality.metrics['gel_short_side_px'], isA<int>(), reason: name);
+      expect(quality.checks.length, greaterThanOrEqualTo(7), reason: name);
+      final codes = quality.checks.map((check) => check.code).toList();
+      expect(
+        codes,
+        containsAll(<String>[
+          'SHARPNESS',
+          'EXPOSURE',
+          'GLARE',
+          'GEOMETRY',
+          'CONTRAST',
+          'RESOLUTION',
+          'FRONT_ABSENT',
+        ]),
+        reason: name,
+      );
+      final front = quality.checks
+          .where((check) => check.code == 'FRONT_ABSENT')
+          .single;
+      expect(front.passed, isTrue, reason: name);
+      expect(front.valueNumber, isNull, reason: name);
+      expect(front.thresholdNumber, isNull, reason: name);
+      expect(front.severity, 'warning', reason: name);
+
+      var recomputed = 0.0;
+      for (final key in componentKeys) {
+        recomputed += params.number('quality.weights.$key') *
+            quality.components[key]!;
+      }
+      expect(quality.score, closeTo(recomputed, 1e-9), reason: name);
+
+      final jsonQuality = run.toJson()['quality'] as Map<String, Object?>;
+      expect(jsonQuality.keys.toSet(), <String>{
+        'score',
+        'gate_status',
+        'warnings_acknowledged',
+        'components',
+        'metrics',
+        'checks',
+      }, reason: name);
+      expect(
+        (jsonQuality['components'] as Map<String, Object?>).keys.toSet(),
+        componentKeys,
+        reason: name,
+      );
+      expect(
+        (jsonQuality['metrics'] as Map<String, Object?>).keys.toSet(),
+        metricKeys,
+        reason: name,
+      );
+      final checksJson = (jsonQuality['checks'] as List<Object?>)
+          .cast<Map<String, Object?>>();
+      expect(checksJson.length, quality.checks.length, reason: name);
+      for (final checkJson in checksJson) {
+        expect(checkJson.keys.toSet(), <String>{
+          'code',
+          'severity',
+          'passed',
+          'value_number',
+          'threshold_number',
+          'message',
+        }, reason: name);
+      }
+      // The old flat quality fields and 0..1 component map are gone.
+      for (final oldKey in <String>[
+        'overexposed_fraction',
+        'blur',
+        'tilt_angle_deg',
+      ]) {
+        expect(jsonQuality.containsKey(oldKey), isFalse, reason: oldKey);
       }
     }
   });

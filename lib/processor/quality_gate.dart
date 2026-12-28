@@ -31,16 +31,89 @@ double laplacianVariance(Gray8Image gray) {
   return variance < 0 ? 0 : variance;
 }
 
-/// Quality gate (task book v3.3 §9). Four components with yaml weights:
-/// sharpness (Laplacian variance, 0 below `quality.blur_laplacian_min`, linear
-/// to 1 at `quality.blur_laplacian_full`), background uniformity (CV of the
-/// darkest `quality.background_quantile` share of pixels, 0 at
-/// `quality.background_cv_max`), front detectability (stage 3 has no reliable
-/// dye-front detector, all five fixtures are `absent` -> 0) and saturation
-/// (0 fraction -> 1, `quality.saturation_fraction_max` or more -> 0).
+double _clamp100(double value) => value.clamp(0.0, 100.0).toDouble();
+
+/// Gate from score thresholds, then the front-detectability cap.
 ///
-/// `score < quality.min_score` -> reject; `< quality.warn_score` -> warn;
-/// otherwise pass. Raw component metrics are kept in [QualityReport.metrics].
+/// A missing/faint front can never yield `pass`: temporary/manual front
+/// confirmation is required before a pass is allowed.
+String qualityGateStatus({
+  required double score,
+  required double passScore,
+  required double warnScore,
+  required String frontDetectability,
+}) {
+  if (frontDetectability != 'clear' &&
+      frontDetectability != 'faint' &&
+      frontDetectability != 'absent') {
+    throw ArgumentError.value(
+      frontDetectability,
+      'frontDetectability',
+      'must be clear, faint or absent',
+    );
+  }
+  var gate = score >= passScore
+      ? 'pass'
+      : (score >= warnScore ? 'warn' : 'reject');
+  if ((frontDetectability == 'absent' || frontDetectability == 'faint') &&
+      gate == 'pass') {
+    gate = 'warn';
+  }
+  return gate;
+}
+
+QualityCheck _componentCheck(String code, double value, String label) =>
+    QualityCheck(
+      code: code,
+      severity: value > 0 ? 'info' : 'warning',
+      passed: value > 0,
+      valueNumber: value,
+      thresholdNumber: 0.0,
+      message: '$label component score ${value.toStringAsFixed(6)}/100; '
+          'must be > 0 to contribute',
+    );
+
+/// GelArea = polygon area of the source-coordinate quad divided by the raw
+/// image area. Quad not found (fallback) -> 0.
+double _gelAreaFraction(RectifiedImage r) {
+  final quad = r.quad;
+  if (quad == null || r.sourceWidth <= 0 || r.sourceHeight <= 0) return 0.0;
+  final points = quad.points;
+  var twiceArea = 0.0;
+  for (var i = 0; i < points.length; i++) {
+    final current = points[i];
+    final next = points[(i + 1) % points.length];
+    twiceArea += current.x * next.y - next.x * current.y;
+  }
+  final area = twiceArea.abs() / 2.0;
+  return (area / (r.sourceWidth * r.sourceHeight)).clamp(0.0, 1.0).toDouble();
+}
+
+/// v0.4 5.4 quality scoring.
+///
+/// Metrics (all on the polarity-normalized rectified gel image unless noted):
+///   clipped_high_fraction = pixels with gray >= 250 / total pixels
+///   clipped_low_fraction  = pixels with gray <= 5 / total pixels
+///   glare_fraction        = pixels with gray >= 245 / total pixels
+///   snr_db                = 20*log10(gel_mean / gel_std), population std;
+///                           0 dB sentinel only when mean<=0 or std<=0
+///   gel_area_fraction     = quad polygon area / original RAW image area;
+///                           0 when no quad (fallback)
+///   gel_short_side_px     = min(rectified gel width, rectified gel height)
+///   laplacian_variance    = 4-neighbour Laplacian variance
+///   front_detectability   = always `absent` (front detector not implemented)
+///
+/// Component formulas (each clamped to 0..100):
+///   sharpness  = (lv - lv_zero) / (lv_full - lv_zero) * 100
+///   exposure   = 100 * (1 - clipped_high_fraction - clipped_low_fraction)
+///   glare      = 100 * (1 - glare_fraction / glare_zero_fraction)
+///   geometry   = 0 on fallback; otherwise gel_area_fraction / area_ref * 100
+///   contrast   = (cv_zero - cv) / (cv_zero - cv_full) * 100
+///   resolution = (short_side - res_zero) / (res_full - res_zero) * 100
+///
+/// score = sum(weight_i * component_i), weights must sum to 1.0.
+/// Gate: score >= pass_score -> pass, else >= warn_score -> warn, else reject;
+/// absent/faint front caps a pass at warn.
 QualityReport scoreQuality(RectifiedImage r, AnalysisParams p) {
   final gray = r.gray8;
   final width = gray.width;
@@ -54,6 +127,40 @@ QualityReport scoreQuality(RectifiedImage r, AnalysisParams p) {
       histogram[value]++;
     }
   }
+
+  var clippedHighPixels = 0;
+  var clippedLowPixels = 0;
+  var glarePixels = 0;
+  for (var level = 0; level < 256; level++) {
+    if (level >= 250) clippedHighPixels += histogram[level];
+    if (level <= 5) clippedLowPixels += histogram[level];
+    if (level >= 245) glarePixels += histogram[level];
+  }
+  final clippedHighFraction = totalPixels == 0
+      ? 0.0
+      : clippedHighPixels / totalPixels;
+  final clippedLowFraction = totalPixels == 0
+      ? 0.0
+      : clippedLowPixels / totalPixels;
+  final glareFraction = totalPixels == 0 ? 0.0 : glarePixels / totalPixels;
+
+  var gelMean = 0.0;
+  for (var level = 0; level < 256; level++) {
+    gelMean += histogram[level] * level;
+  }
+  gelMean = totalPixels == 0 ? 0.0 : gelMean / totalPixels;
+  var gelVariance = 0.0;
+  for (var level = 0; level < 256; level++) {
+    final delta = level - gelMean;
+    gelVariance += histogram[level] * delta * delta;
+  }
+  final gelStd = totalPixels == 0
+      ? 0.0
+      : math.sqrt(gelVariance / totalPixels);
+  final snrDb = gelMean > 0 && gelStd > 0
+      ? 20.0 * math.log(gelMean / gelStd) / math.ln10
+      : 0.0;
+
   final backgroundQuantile = p.number('quality.background_quantile');
   if (backgroundQuantile <= 0 || backgroundQuantile > 1) {
     throw const FormatException(
@@ -85,101 +192,145 @@ QualityReport scoreQuality(RectifiedImage r, AnalysisParams p) {
       ? math.sqrt(backgroundVariance) / backgroundMean
       : 0.0;
 
-  final saturationGray8 = p.intValue('band.saturation_gray8');
-  var saturatedPixels = 0;
-  for (var level = saturationGray8.clamp(0, 255); level < 256; level++) {
-    saturatedPixels += histogram[level];
-  }
-  final saturatedFraction = saturatedPixels / totalPixels;
+  final gelAreaFraction = _gelAreaFraction(r);
+  final gelShortSidePx = math.min(width, height);
 
-  final blurMin = p.number('quality.blur_laplacian_min');
-  final blurFull = p.number('quality.blur_laplacian_full');
-  if (blurFull <= blurMin) {
+  final lvZero = p.number('quality.blur_laplacian_min');
+  final lvFull = p.number('quality.blur_laplacian_full');
+  if (lvFull <= lvZero) {
     throw const FormatException(
       'CONFIG_INVALID_VALUE: quality.blur_laplacian_full must exceed min',
     );
   }
-  final sharpnessScore = lapVariance < blurMin
+  final sharpness = _clamp100(
+    (lapVariance - lvZero) / (lvFull - lvZero) * 100.0,
+  );
+  final exposure = _clamp100(
+    100.0 * (1.0 - clippedHighFraction - clippedLowFraction),
+  );
+  final glareZeroFraction = p.number('quality.glare_zero_fraction');
+  if (glareZeroFraction <= 0) {
+    throw const FormatException(
+      'CONFIG_INVALID_VALUE: quality.glare_zero_fraction must be > 0',
+    );
+  }
+  final glare = _clamp100(
+    100.0 * (1.0 - glareFraction / glareZeroFraction),
+  );
+  final areaRef = p.number('geometry.min_area_ratio');
+  if (areaRef <= 0) {
+    throw const FormatException(
+      'CONFIG_INVALID_VALUE: geometry.min_area_ratio must be > 0',
+    );
+  }
+  final geometry = (r.isFallback || r.quad == null)
       ? 0.0
-      : ((lapVariance - blurMin) / (blurFull - blurMin)).clamp(0.0, 1.0);
-  final backgroundCvMax = p.number('quality.background_cv_max');
-  if (backgroundCvMax <= 0) {
+      : _clamp100(100.0 * gelAreaFraction / areaRef);
+  final cvFull = p.number('quality.background_cv_full');
+  final cvZero = p.number('quality.background_cv_zero');
+  if (cvZero <= cvFull) {
     throw const FormatException(
-      'CONFIG_INVALID_VALUE: quality.background_cv_max must be > 0',
+      'CONFIG_INVALID_VALUE: quality.background_cv_zero must exceed full',
     );
   }
-  final backgroundScore = (1.0 - backgroundCv / backgroundCvMax).clamp(0.0, 1.0);
-  final saturationFractionMax = p.number('quality.saturation_fraction_max');
-  if (saturationFractionMax <= 0) {
+  final contrast = _clamp100(
+    (cvZero - backgroundCv) / (cvZero - cvFull) * 100.0,
+  );
+  final resZero = p.number('quality.resolution_zero_px');
+  final resFull = p.number('quality.resolution_full_px');
+  if (resFull <= resZero) {
     throw const FormatException(
-      'CONFIG_INVALID_VALUE: quality.saturation_fraction_max must be > 0',
+      'CONFIG_INVALID_VALUE: quality.resolution_full_px must exceed zero',
     );
   }
-  final saturationScore = (1.0 - saturatedFraction / saturationFractionMax)
-      .clamp(0.0, 1.0);
+  final resolution = _clamp100(
+    (gelShortSidePx - resZero) / (resFull - resZero) * 100.0,
+  );
+
+  final weights = <String, double>{
+    'sharpness': p.number('quality.weights.sharpness'),
+    'exposure': p.number('quality.weights.exposure'),
+    'glare': p.number('quality.weights.glare'),
+    'geometry': p.number('quality.weights.geometry'),
+    'contrast': p.number('quality.weights.contrast'),
+    'resolution': p.number('quality.weights.resolution'),
+  };
+  final weightSum = weights.values.fold<double>(0.0, (sum, value) => sum + value);
+  if ((weightSum - 1.0).abs() > 1e-9) {
+    throw const FormatException(
+      'CONFIG_INVALID_VALUE: quality weights must sum to 1.0',
+    );
+  }
+  final components = <String, double>{
+    'sharpness': sharpness,
+    'exposure': exposure,
+    'glare': glare,
+    'geometry': geometry,
+    'contrast': contrast,
+    'resolution': resolution,
+  };
+  final rawScore = <String>[
+    'sharpness',
+    'exposure',
+    'glare',
+    'geometry',
+    'contrast',
+    'resolution',
+  ].fold<double>(0.0, (sum, key) => sum + weights[key]! * components[key]!);
+  final score = _clamp100(rawScore);
+
   const frontDetectability = 'absent';
-  const frontScore = 0.0;
-
-  final weightSharpness = p.number('quality.weights.sharpness');
-  final weightBackground = p.number('quality.weights.background');
-  final weightFront = p.number('quality.weights.front');
-  final weightSaturation = p.number('quality.weights.saturation');
-  final weightSum =
-      weightSharpness + weightBackground + weightFront + weightSaturation;
-  if (weightSum <= 0) {
-    throw const FormatException('CONFIG_INVALID_VALUE: quality weights sum');
-  }
-  final score =
-      (weightSharpness * sharpnessScore +
-          weightBackground * backgroundScore +
-          weightFront * frontScore +
-          weightSaturation * saturationScore) /
-      weightSum;
-  final minScore = p.number('quality.min_score');
+  final passScore = p.number('quality.pass_score');
   final warnScore = p.number('quality.warn_score');
-  final gateStatus = score < minScore
-      ? 'reject'
-      : (score < warnScore ? 'warn' : 'pass');
+  if (passScore < warnScore) {
+    throw const FormatException(
+      'CONFIG_INVALID_VALUE: quality.pass_score must be >= warn_score',
+    );
+  }
+  final gateStatus = qualityGateStatus(
+    score: score,
+    passScore: passScore,
+    warnScore: warnScore,
+    frontDetectability: frontDetectability,
+  );
 
-  var tilt = 0.0;
-  final quad = r.quad;
-  if (quad != null) {
-    final dx = quad.topRight.x - quad.topLeft.x;
-    final dy = quad.topRight.y - quad.topLeft.y;
-    tilt = math.atan2(dy, dx) * 180 / math.pi;
-  }
-  // Overall grayscale contrast diagnostic (population std / 255).
-  var globalMean = 0.0;
-  for (var level = 0; level < 256; level++) {
-    globalMean += histogram[level] * level;
-  }
-  globalMean /= totalPixels;
-  var globalVariance = 0.0;
-  for (var level = 0; level < 256; level++) {
-    final d = level - globalMean;
-    globalVariance += histogram[level] * d * d;
-  }
-  final contrast = math.sqrt(globalVariance / totalPixels) / 255.0;
+  final checks = <QualityCheck>[
+    _componentCheck('SHARPNESS', sharpness, 'sharpness'),
+    _componentCheck('EXPOSURE', exposure, 'exposure'),
+    _componentCheck('GLARE', glare, 'glare'),
+    _componentCheck('GEOMETRY', geometry, 'geometry'),
+    _componentCheck('CONTRAST', contrast, 'contrast'),
+    _componentCheck('RESOLUTION', resolution, 'resolution'),
+    QualityCheck(
+      code: 'FRONT_ABSENT',
+      severity: 'warning',
+      passed: true,
+      valueNumber: null,
+      thresholdNumber: null,
+      message: 'front_detectability=absent; gate capped at warn '
+          '(front detection is not implemented)',
+    ),
+  ];
 
   return QualityReport(
-    overexposedFraction: saturatedFraction,
-    blur: lapVariance,
-    contrast: contrast,
-    tiltAngleDeg: tilt,
     score: score,
     gateStatus: gateStatus,
+    warningsAcknowledged: gateStatus == 'warn',
+    components: components,
     metrics: <String, Object?>{
       'laplacian_variance': lapVariance,
-      'background_cv': backgroundCv,
-      'saturated_fraction': saturatedFraction,
+      'clipped_high_fraction': clippedHighFraction,
+      'clipped_low_fraction': clippedLowFraction,
+      'glare_fraction': glareFraction,
+      'snr_db': snrDb,
+      'gel_area_fraction': gelAreaFraction,
+      'gel_short_side_px': gelShortSidePx,
       'front_detectability': frontDetectability,
-      'score_sharpness': sharpnessScore,
-      'score_background': backgroundScore,
-      'score_front': frontScore,
-      'score_saturation': saturationScore,
+    },
+    checks: checks,
+    diagnostics: <String, Object?>{
+      'background_cv': backgroundCv,
       'weight_sum': weightSum,
-      'gate_status_input_min': minScore,
-      'gate_status_input_warn': warnScore,
     },
   );
 }

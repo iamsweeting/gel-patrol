@@ -80,6 +80,7 @@ CalibrationBuildResult buildSingleLadderCalibration({
     final anchorBands = <Band>[
       for (final band in bands)
         if (band.laneIndex == lane.index &&
+            band.markerMatchStatus == MarkerMatchStatus.matched &&
             band.markerKnownSize != null &&
             band.markerKnownSize! > 0 &&
             band.rf != null &&
