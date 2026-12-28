@@ -1187,7 +1187,7 @@ void main() {
       expect(vetoes, hasLength(expectVeto ? 1 : 0), reason: name);
       if (expectVeto) {
         final veto = vetoes.single;
-        expect(veto.severity, 'warn', reason: name);
+        expect(veto.severity, 'warning', reason: name);
         expect(veto.passed, isFalse, reason: name);
         expect(veto.valueNumber, closeTo(contrast, 1e-12), reason: name);
         expect(veto.thresholdNumber, 70, reason: name);
@@ -1199,6 +1199,33 @@ void main() {
         expectedGate[name] == 'warn',
         reason: name,
       );
+    }
+  });
+
+  test('P5-2d T4b 五图真实 DATA schema：quality.checks[].severity 只能是 info / warning / error', () {
+    const allowed = <String>{'info', 'warning', 'error'};
+    for (final name in allFixtureRawNames) {
+      final json = runs[name]!.toJson();
+      final quality = json['quality'] as Map<String, Object?>;
+      final checks = (quality['checks'] as List<Object?>)
+          .cast<Map<String, Object?>>();
+      expect(checks, isNotEmpty, reason: name);
+      final vetoChecks = checks
+          .where((check) => check['code'] == 'CONTRAST_VETO')
+          .toList();
+      if (name == l03 || name == l04) {
+        expect(vetoChecks, hasLength(1), reason: name);
+        expect(vetoChecks.single['severity'], 'warning', reason: name);
+      } else {
+        expect(vetoChecks, isEmpty, reason: name);
+      }
+      for (final check in checks) {
+        expect(
+          allowed.contains(check['severity']),
+          isTrue,
+          reason: '$name check ${check['code']} severity=${check['severity']}',
+        );
+      }
     }
   });
 }

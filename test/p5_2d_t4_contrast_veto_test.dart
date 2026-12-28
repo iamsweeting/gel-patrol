@@ -48,7 +48,7 @@ void main() {
         .where((check) => check.code == 'CONTRAST_VETO')
         .toList();
     expect(veto, hasLength(1));
-    expect(veto.single.severity, 'warn');
+    expect(veto.single.severity, 'warning');
     expect(veto.single.passed, isFalse);
     expect(veto.single.valueNumber, closeTo(contrast, 1e-12));
     expect(veto.single.thresholdNumber, 70);
@@ -61,7 +61,7 @@ void main() {
     );
     expect(vetoJson, <String, Object?>{
       'code': 'CONTRAST_VETO',
-      'severity': 'warn',
+      'severity': 'warning',
       'passed': false,
       'value_number': contrast,
       'threshold_number': 70.0,

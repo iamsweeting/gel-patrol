@@ -145,4 +145,20 @@ void main() {
     expect(lanes.first.containsKey('sample_id'), isTrue);
     expect(lanes.first['sample_id'], isNull);
   });
+
+  test('quality.checks[].severity 必须属于 v0.4 枚举 info / warning / error', () async {
+    final run = await makeRun();
+    final json = run.toJson();
+    final quality = json['quality'] as Map<String, Object?>;
+    final checks = (quality['checks'] as List<Object?>)
+        .cast<Map<String, Object?>>();
+    expect(checks, isNotEmpty);
+    for (final check in checks) {
+      expect(
+        check['severity'],
+        isIn(<Object?>['info', 'warning', 'error']),
+        reason: 'check ${check['code']} severity=${check['severity']}',
+      );
+    }
+  });
 }

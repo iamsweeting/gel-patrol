@@ -327,7 +327,7 @@ QualityReport scoreQuality(RectifiedImage r, AnalysisParams p) {
     checks.add(
       QualityCheck(
         code: 'CONTRAST_VETO',
-        severity: 'warn',
+        severity: 'warning',
         passed: false,
         valueNumber: contrast,
         thresholdNumber: kContrastVetoThreshold,
