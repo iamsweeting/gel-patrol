@@ -355,9 +355,9 @@ void main() {
     expect(data.length, 1 + run.laneCount);
     expect(data.length, isNot(1 + run.bandCount));
     expect(data.first.split(','), ResultWriter.dataCsvHeader);
-    expect(ResultWriter.dataCsvHeader.length, 25);
+    expect(ResultWriter.dataCsvHeader.length, 26);
     for (final line in data.skip(1)) {
-      expect(line.split(',').length, 25);
+      expect(line.split(',').length, 26);
     }
     expect(ResultWriter.dataCsvHeader, isNot(contains('y_center_px')));
     expect(ResultWriter.dataCsvHeader, isNot(contains('band_id')));

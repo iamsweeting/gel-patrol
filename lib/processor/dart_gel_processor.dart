@@ -784,6 +784,7 @@ class DartGelProcessor implements GelProcessor {
       operator: meta.operator,
       paramsCalibrationStatus: params.calibrationStatus,
       assayType: assayType,
+      assayInput: meta.assay,
       algoVersion: params.algoVersion,
       revision: 1,
       paramsSnapshotSha256: params.configSha256,

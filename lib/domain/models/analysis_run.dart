@@ -38,6 +38,7 @@ class AnalysisRun {
     this.schemaVersion = '2.0',
     this.paramsCalibrationStatus = ParamCalibrationStatus.uncalibrated,
     this.assayType = 'nucleic_acid_agarose',
+    this.assayInput = 'auto',
     required String analysisId,
     required this.baseName,
     required this.analyzedAt,
@@ -73,6 +74,13 @@ class AnalysisRun {
     if (revision < 1 || revision > 9999) {
       throw ArgumentError.value(revision, 'revision', 'must be 1..9999');
     }
+    if (assayInput != 'dna' && assayInput != 'protein' && assayInput != 'auto') {
+      throw ArgumentError.value(
+        assayInput,
+        'assayInput',
+        'must be dna, protein or auto',
+      );
+    }
     if (laneCount < 1) {
       throw ArgumentError('AnalysisRun must contain at least one lane');
     }
@@ -90,6 +98,7 @@ class AnalysisRun {
   final String schemaVersion;
   final ParamCalibrationStatus paramsCalibrationStatus;
   final String assayType;
+  final String assayInput;
   final String analysisId;
 
   /// RAW basename without `RAW_` prefix / extension: project_sample_timestamp.
@@ -140,6 +149,7 @@ class AnalysisRun {
     String? schemaVersion,
     ParamCalibrationStatus? paramsCalibrationStatus,
     String? assayType,
+    String? assayInput,
     String? analysisId,
     String? baseName,
     String? analyzedAt,
@@ -166,6 +176,7 @@ class AnalysisRun {
     paramsCalibrationStatus:
         paramsCalibrationStatus ?? this.paramsCalibrationStatus,
     assayType: assayType ?? this.assayType,
+    assayInput: assayInput ?? this.assayInput,
     analysisId: analysisId ?? this.analysisId,
     baseName: baseName ?? this.baseName,
     analyzedAt: analyzedAt ?? this.analyzedAt,
@@ -200,6 +211,7 @@ class AnalysisRun {
     'algo_version': algoVersion,
     'analyzed_at': analyzedAt,
     'assay_type': assayType,
+    'assay_input': assayInput,
     'bands': bands.map((band) => band.toJson()).toList(growable: false),
     'batch': batch,
     'calibration': calibration?.toJson(),
@@ -240,6 +252,7 @@ class AnalysisRun {
         (json['params_calibration_status'] as String?) ?? 'uncalibrated',
       ),
       assayType: (json['assay_type'] as String?) ?? 'nucleic_acid_agarose',
+      assayInput: (json['assay_input'] as String?) ?? 'auto',
       analysisId: json['analysis_id'] as String,
       baseName: _deriveBase(json['raw_file'] as String),
       analyzedAt: json['analyzed_at'] as String,
