@@ -5,6 +5,7 @@ import 'package:csv/csv.dart';
 import 'models/analysis_run.dart';
 import 'models/band.dart';
 import 'models/lane.dart';
+import 'lane_aggregates.dart';
 import 'quant.dart';
 
 /// Fixed manifest column order from data-spec v0.4 §4.2 (25 columns).
@@ -102,22 +103,7 @@ class ManifestProjector {
         ? mainBandIndex(laneBands, sampleId: lane.sampleId)
         : null;
     final mainBand = mainIndex == null ? null : laneBands[mainIndex];
-    final totalArea = laneBands.fold<double>(
-      0,
-      (sum, band) => sum + (band.areaAu ?? 0),
-    );
-    double? rfStart;
-    double? rfEnd;
-    for (final band in laneBands) {
-      final rf = band.rf;
-      if (rf == null || !rf.isFinite) continue;
-      if (band.rfStatus != RfStatus.valid &&
-          band.rfStatus != RfStatus.provisional) {
-        continue;
-      }
-      rfStart = rfStart == null || rf < rfStart ? rf : rfStart;
-      rfEnd = rfEnd == null || rf > rfEnd ? rf : rfEnd;
-    }
+    final aggregates = LaneAggregates.of(laneBands);
     final mainSize = mainBand?.sizeValue;
     final sizeStatus = mainBand?.sizeStatus ?? SizeStatus.notApplicable;
     final quantStatus = mainBand?.quantStatus ?? QuantStatus.notApplicable;
@@ -129,11 +115,11 @@ class ManifestProjector {
       lane.index.toString(),
       lane.sampleId ?? '',
       lane.role.name,
-      _num(rfStart),
-      _num(rfEnd),
+      _num(aggregates.rfStart),
+      _num(aggregates.rfEnd),
       _num(mainSize),
       mainSize == null ? '' : run.unit,
-      _num(totalArea),
+      _num(aggregates.areaAu),
       _num(mainBand?.relativePercent),
       sizeStatus.wireName,
       quantStatus.wireName,

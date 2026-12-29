@@ -5,6 +5,7 @@ import 'package:csv/csv.dart';
 import 'package:path/path.dart' as p;
 
 import '../domain/manifest.dart';
+import '../domain/lane_aggregates.dart';
 import '../domain/models/analysis_run.dart';
 import '../domain/models/band.dart';
 import '../domain/models/gel_image.dart';
@@ -238,22 +239,7 @@ class ResultWriter {
           ? mainBandIndex(laneBands, sampleId: lane.sampleId)
           : null;
       final mainBand = mainIndex == null ? null : laneBands[mainIndex];
-      final totalArea = laneBands.fold<double>(
-        0,
-        (sum, band) => sum + (band.areaAu ?? 0),
-      );
-      double? rfStart;
-      double? rfEnd;
-      for (final band in laneBands) {
-        final rf = band.rf;
-        if (rf == null || !rf.isFinite) continue;
-        if (band.rfStatus != RfStatus.valid &&
-            band.rfStatus != RfStatus.provisional) {
-          continue;
-        }
-        rfStart = rfStart == null || rf < rfStart ? rf : rfStart;
-        rfEnd = rfEnd == null || rf > rfEnd ? rf : rfEnd;
-      }
+      final aggregates = LaneAggregates.of(laneBands);
       final mainSize = mainBand?.sizeValue;
       final mainBandId = mainBand?.bandId ?? lane.mainBandId ?? '';
       rows.add(<String>[
@@ -273,10 +259,10 @@ class ResultWriter {
         sampleIdSourceWire(lane.sampleIdSource),
         sampleIdStatusWire(lane.sampleIdStatus),
         lane.rfStatusWire,
-        _n(rfStart),
-        _n(rfEnd),
+        _n(aggregates.rfStart),
+        _n(aggregates.rfEnd),
         laneBands.length.toString(),
-        _n(totalArea),
+        _n(aggregates.areaAu),
         mainBandId,
         _n(mainSize),
         mainSize == null ? '' : run.unit,
