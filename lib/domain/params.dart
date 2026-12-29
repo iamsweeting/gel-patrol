@@ -100,6 +100,8 @@ class AnalysisParams {
     'lane.count_hint',
     'lane.min_width_ratio',
     'lane.profile_smooth_px',
+    'lane.profile_step_px',
+    'lane.core_width_fraction',
     'lane.separation_ratio',
     'lane.boundary_expand_ratio',
     'band.threshold_sigma',
@@ -281,6 +283,26 @@ class AnalysisParams {
   double get r2Threshold => number('r2_threshold');
 
   int get backgroundWindowPx => number('background_window_px').round();
+  double get laneProfileStepPx {
+    final value = number('lane.profile_step_px');
+    if (!value.isFinite || value <= 0) {
+      throw const FormatException(
+        'CONFIG_INVALID_VALUE: lane.profile_step_px must be a finite number > 0',
+      );
+    }
+    return value;
+  }
+
+  double get laneCoreWidthFraction {
+    final value = number('lane.core_width_fraction');
+    if (!value.isFinite || value <= 0 || value > 1) {
+      throw const FormatException(
+        'CONFIG_INVALID_VALUE: lane.core_width_fraction must be a finite number in (0, 1]',
+      );
+    }
+    return value;
+  }
+
 
   int intValue(String key) => number(key).round();
 

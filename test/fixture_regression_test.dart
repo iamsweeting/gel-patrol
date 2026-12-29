@@ -1237,7 +1237,7 @@ void main() {
     const expected = <String, Map<String, String>>{
       l01: <String, String>{
         'lanes':
-            '9f3a37d99771e3a2ac9b3d4fba336c855c92fc4392889550cbab7b53a7cd1158',
+            '51f37671a602ce1e4f7e49b1e71cba2d11b7066e203eb2a9f66504a3375f2dfb',
         'bands':
             '12ac3b1cb50036dd7ac4f2b49177e007850477aff82deaaecad484ff412cfc70',
         'calibration':
@@ -1247,7 +1247,7 @@ void main() {
       },
       l02: <String, String>{
         'lanes':
-            'c04adab368cba93f08857707cb4131deaf81bdb6e33817636422f6ca7b907d44',
+            'c65192d24709dc21d164bc19587b16de1d2d532602311d3a0a15d69d00d82a99',
         'bands':
             '0eeaf8b714c40ac5581f8f1f365dc10e4a5288d0be9d52d8cc5668d60f1cffb7',
         'calibration':
@@ -1257,7 +1257,7 @@ void main() {
       },
       l03: <String, String>{
         'lanes':
-            '2f08c56cb0356fc2ec1a9c915b6f7ea492bd95fd4de188ede23aa8949c58612c',
+            '69e0be53b73ebfa9b73657c9d64c6ad37da8d7f6db62f39db07e5cd7c4c3fa8e',
         'bands':
             '2069751cc9d9aba85e10c9be5aadbab9d518ae00985480ad0e659664fcf10059',
         'calibration':
@@ -1267,7 +1267,7 @@ void main() {
       },
       l04: <String, String>{
         'lanes':
-            'a4f7b322349b87bf940ca0842e93f256097f7905f9847b5a7127d39165ee74d0',
+            '106fa54687d78aa1a2db9b7b44dd8f7c73695ab406f59593d369787dbe91c000',
         'bands':
             'f143405d19760fbb0d9ac94f6c9d24ee102d2c3449d92e68ce4c8dcd3784bc6b',
         'calibration':
@@ -1278,7 +1278,7 @@ void main() {
       },
       l05: <String, String>{
         'lanes':
-            '019405b0eb2a95197c7bfdac07f1bce68a1e8bd0101df2df15eba9249c405877',
+            '2852d86cbae18b796a477b72f1ba7ec341be05fc447fada1329bb1625043cce6',
         'bands':
             '09c2cd585c40abaa39067c5a344b4676f4195908e7cb5a591dc44a6e9240ea3b',
         'calibration':

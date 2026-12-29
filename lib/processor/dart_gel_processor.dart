@@ -26,6 +26,7 @@ import 'image_io.dart' show LoadedRaw;
 import 'lanes.dart' as lane_detection;
 import 'lanes.dart'
     show LaneBounds, LaneDetection, LaneRoleDecision, LaneWidthWarning;
+import 'lane_diagnostic_profile_sampler.dart';
 import 'polarity.dart' as pol;
 import 'polarity.dart' show PolarityDecision;
 import 'quality_gate.dart' as quality_gate;
@@ -774,6 +775,21 @@ class DartGelProcessor implements GelProcessor {
     lanes = <Lane>[
       for (final lane in lanes)
         lane.copyWith(mainBandId: mainBandIds[lane.index]),
+    ];
+    lanes = <Lane>[
+      for (final lane in lanes)
+        lane.copyWith(
+          diagnosticProfile: sampleLaneDiagnosticProfile(
+            session.normalized.gray8,
+            xLeft: lane.xLeft,
+            xRight: lane.xRight,
+            centerlinePx: lane.centerlinePx,
+            stepPx: params.laneProfileStepPx,
+            coreWidthFraction: params.laneCoreWidthFraction,
+            backgroundWindowPx: params.backgroundWindowPx,
+            s0Px: 0.0,
+          ),
+        ),
     ];
 
     final laneStatuses = <LaneStatus>[];

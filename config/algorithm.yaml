@@ -53,6 +53,14 @@ params:
     value: 3
     status: uncalibrated
     calibration_gel_ids: []
+  lane.profile_step_px:
+    value: 4.0
+    status: uncalibrated
+    calibration_gel_ids: []
+  lane.core_width_fraction:
+    value: 1.0
+    status: uncalibrated
+    calibration_gel_ids: []
   lane.separation_ratio:
     value: 0.4
     status: uncalibrated

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import '../naming.dart';
+import 'lane_profile.dart';
 
 /// Final lane roles. `empty` exists for early detection output only; an
 /// empty lane cannot carry a sample id and is not written as a final lane.
@@ -180,6 +181,7 @@ class Lane {
     required this.xCenter,
     required this.role,
     this.roleSource = RoleSource.auto,
+    this.diagnosticProfile,
     required this.sampleId,
     required this.bandCount,
     SampleIdSource? sampleIdSource,
@@ -230,6 +232,7 @@ class Lane {
   final double xCenter;
   final LaneRole role;
   final RoleSource roleSource;
+  final LaneDiagnosticProfile? diagnosticProfile;
   final String? sampleId;
   final int bandCount;
   final SampleIdSource sampleIdSource;
@@ -309,6 +312,25 @@ class Lane {
     return cumulative.last;
   }
 
+  /// Nearest interpolation of y at cumulative arc length [s].
+  double yAtArcLength(double s) {
+    final cumulative = _cumulativeArc;
+    if (centerlinePx.isEmpty) throw ArgumentError('centerlinePx must not be empty');
+    if (s < 0 || s > cumulative.last) {
+      throw RangeError.value(s, 's', 'must be within [0, ${cumulative.last}]');
+    }
+    if (s <= 0) return centerlinePx.first[1];
+    for (var i = 1; i < centerlinePx.length; i++) {
+      if (s <= cumulative[i]) {
+        final span = cumulative[i] - cumulative[i - 1];
+        if (span <= 0) return centerlinePx[i][1];
+        final t = (s - cumulative[i - 1]) / span;
+        return centerlinePx[i - 1][1] + t * (centerlinePx[i][1] - centerlinePx[i - 1][1]);
+      }
+    }
+    return centerlinePx.last[1];
+  }
+
   double? get originSPx {
     final y = topRefY;
     return y == null ? null : arcLengthAtY(y);
@@ -341,6 +363,7 @@ class Lane {
     double? xCenter,
     LaneRole? role,
     RoleSource? roleSource,
+    LaneDiagnosticProfile? diagnosticProfile,
     Object? sampleId = _unset,
     int? bandCount,
     SampleIdSource? sampleIdSource,
@@ -359,6 +382,7 @@ class Lane {
       xCenter: xCenter ?? this.xCenter,
       role: role ?? this.role,
       roleSource: roleSource ?? this.roleSource,
+      diagnosticProfile: diagnosticProfile ?? this.diagnosticProfile,
       sampleId: identical(sampleId, _unset)
           ? this.sampleId
           : sampleId as String?,
@@ -398,6 +422,13 @@ class Lane {
     'rf_status': rfStatus.wireName,
     'band_count': bandCount,
     'main_band_id': mainBandId,
+    ...(diagnosticProfile?.toJson() ?? <String, Object?>{
+      'profile_s0_px': null,
+      'profile_step_px': null,
+      'profile_gray8_mean': null,
+      'profile_background_gray8_mean': null,
+      'profile_net_gray8_mean': null,
+    }),
   };
 
   factory Lane.fromJson(Map<String, Object?> json) {
@@ -426,6 +457,18 @@ class Lane {
         'Lane.centerline_px must be a vertical two-point line for reload',
       );
     }
+    final profileKeys = LaneDiagnosticProfile.jsonKeys;
+    final profilePresent = profileKeys.where(json.containsKey).length;
+    LaneDiagnosticProfile? diagnosticProfile;
+    if (profilePresent != 0) {
+      if (profilePresent != profileKeys.length) {
+        throw const FormatException(
+          'Lane diagnostic profile fields must be all present or all absent',
+        );
+      }
+      final allNull = profileKeys.every((key) => json[key] == null);
+      if (!allNull) diagnosticProfile = LaneDiagnosticProfile.fromJson(json);
+    }
     return Lane(
       index: json['lane_index'] as int,
       xLeft: (json['left_x_px'] as num).toDouble(),
@@ -433,6 +476,7 @@ class Lane {
       xCenter: centerline.first[0],
       role: LaneRole.values.byName(json['role'] as String),
       roleSource: roleSourceFromWire((json['role_source'] as String?) ?? 'auto'),
+      diagnosticProfile: diagnosticProfile,
       sampleId: json['sample_id'] as String?,
       bandCount: json['band_count'] as int,
       sampleIdSource: sampleIdSourceFromWire(json['sample_id_source'] as String),

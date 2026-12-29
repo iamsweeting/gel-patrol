@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -75,10 +76,7 @@ const Set<String> specLaneKeys = <String>{
   'profile_background_gray8_mean', 'profile_net_gray8_mean',
   'band_count', 'area_au', 'main_band_id', 'rf_start', 'rf_end',
 };
-const Set<String> deferredLaneKeys = <String>{
-  'profile_s0_px', 'profile_step_px', 'profile_gray8_mean',
-  'profile_background_gray8_mean', 'profile_net_gray8_mean',
-};
+const Set<String> deferredLaneKeys = <String>{};
 
 void main() {
   setUpAll(() {
@@ -443,6 +441,38 @@ void main() {
             reason: '$fileName T2 extra keys');
         expect(expectedKeys.difference(lj.keys.toSet()), isEmpty,
             reason: '$fileName T2 missing keys');
+        // P5-2g-2: diagnostic profile values on every lane (including markers).
+        expect(lj['profile_s0_px'], 0.0, reason: '$fileName profile s0');
+        expect(lj['profile_step_px'], 4.0, reason: '$fileName profile step');
+        final profileGray = (lj['profile_gray8_mean'] as List<Object?>)
+            .cast<num>().map((v) => v.toDouble()).toList();
+        final profileBg =
+            (lj['profile_background_gray8_mean'] as List<Object?>)
+                .cast<num>().map((v) => v.toDouble()).toList();
+        final profileNet = (lj['profile_net_gray8_mean'] as List<Object?>)
+            .cast<num>().map((v) => v.toDouble()).toList();
+        expect(profileGray.length, greaterThanOrEqualTo(1), reason: fileName);
+        expect(profileBg.length, profileGray.length, reason: fileName);
+        expect(profileNet.length, profileGray.length, reason: fileName);
+        for (var pi = 0; pi < profileGray.length; pi++) {
+          expect(profileGray[pi], inInclusiveRange(-1e-9, 255 + 1e-9));
+          expect(profileBg[pi], inInclusiveRange(-1e-9, 255 + 1e-9));
+          expect(profileNet[pi], closeTo(profileGray[pi] - profileBg[pi], 1e-9));
+        }
+        final points = (lj['centerline_px'] as List<Object?>)
+            .cast<List<Object?>>();
+        var arcLength = 0.0;
+        for (var pi = 1; pi < points.length; pi++) {
+          final dx = (points[pi][0] as num).toDouble() -
+              (points[pi - 1][0] as num).toDouble();
+          final dy = (points[pi][1] as num).toDouble() -
+              (points[pi - 1][1] as num).toDouble();
+          arcLength += math.sqrt(dx * dx + dy * dy);
+        }
+        expect(profileGray.length, (arcLength / 4.0).floor() + 1,
+            reason: '$fileName profile sample count');
+        expect((profileGray.length - 1) * 4.0, lessThanOrEqualTo(arcLength));
+        expect(profileGray.length * 4.0, greaterThan(arcLength));
         // T9: removed legacy keys are absent.
         for (final oldKey in <String>[
           'x_center_px', 'top_ref_y_px', 'dye_front_y_px', 'status_reasons',

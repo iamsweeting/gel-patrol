@@ -137,6 +137,46 @@ double laneBackgroundAt(
   return _median(values);
 }
 
+/// Arithmetic-mean counterpart of [laneBackgroundAt] with identical column
+/// selection, bounds checks and empty-window behavior.
+double laneBackgroundMeanAt(
+  Gray8Image image, {
+  required int y,
+  required int laneLeft,
+  required int laneRight,
+  required int backgroundWindowPx,
+}) {
+  if (backgroundWindowPx < 1) {
+    throw ArgumentError.value(
+      backgroundWindowPx,
+      'backgroundWindowPx',
+      'must be >= 1',
+    );
+  }
+  if (y < 0 || y >= image.height) {
+    throw RangeError.range(y, 0, image.height - 1, 'y');
+  }
+  if (laneLeft < 0 || laneRight > image.width || laneRight <= laneLeft) {
+    throw ArgumentError('Invalid lane column bounds');
+  }
+  var sum = 0.0;
+  var count = 0;
+  final leftStart = math.max(0, laneLeft - backgroundWindowPx);
+  for (var x = leftStart; x < laneLeft; x++) {
+    sum += image.rows[y][x];
+    count++;
+  }
+  final rightEnd = math.min(image.width, laneRight + backgroundWindowPx);
+  for (var x = laneRight; x < rightEnd; x++) {
+    sum += image.rows[y][x];
+    count++;
+  }
+  if (count == 0) {
+    throw ArgumentError('No background columns available around the lane');
+  }
+  return sum / count;
+}
+
 /// The fixed `area_au` definition:
 ///
 /// `max(0, Σ over band pixels of (I(x,y) - B_lane(y)))`
