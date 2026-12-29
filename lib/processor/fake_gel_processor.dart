@@ -115,7 +115,9 @@ class FakeGelProcessor implements GelProcessor {
       final sampleId = role == LaneRole.sample
           ? assignment.sampleIds[i + 1]
           : null;
-      final xCenter = (fixtureLane['x_center_px'] as num).toDouble();
+      final xCenter = ((fixtureLane['left_x_px'] as num).toDouble() +
+              (fixtureLane['right_x_px'] as num).toDouble()) /
+          2.0;
       lanes.add(
         Lane(
           index: i + 1,

@@ -43,7 +43,6 @@
     {
       "left_x_px": 100.0,
       "right_x_px": 180.0,
-      "x_center_px": 140.0,
       "bands": [
         {"y_top_px": 175.0, "y_bottom_px": 185.0, "y_center_px": 180.0, "area_au": 1000.0, "peak_height": 210.0, "marker_known_size": 1600.0},
         {"y_top_px": 235.0, "y_bottom_px": 245.0, "y_center_px": 240.0, "area_au": 1500.0, "peak_height": 225.0, "marker_known_size": 800.0},
@@ -55,7 +54,6 @@
     {
       "left_x_px": 300.0,
       "right_x_px": 380.0,
-      "x_center_px": 340.0,
       "bands": [
         {"y_top_px": 265.0, "y_bottom_px": 275.0, "y_center_px": 270.0, "area_au": 3000.0, "peak_height": 230.0},
         {"y_top_px": 385.0, "y_bottom_px": 395.0, "y_center_px": 390.0, "area_au": 1000.0, "peak_height": 180.0}
@@ -64,7 +62,6 @@
     {
       "left_x_px": 500.0,
       "right_x_px": 580.0,
-      "x_center_px": 540.0,
       "bands": [
         {"y_top_px": 325.0, "y_bottom_px": 335.0, "y_center_px": 330.0, "area_au": 1200.0, "peak_height": 150.0},
         {"y_top_px": 455.0, "y_bottom_px": 465.0, "y_center_px": 460.0, "area_au": 800.0, "peak_height": 130.0}
