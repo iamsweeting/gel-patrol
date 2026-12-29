@@ -4,6 +4,7 @@ import 'lane.dart';
 import 'quality.dart';
 import '../size_status_resolver.dart';
 import '../params.dart';
+import '../lane_aggregates.dart';
 
 /// Formats a local or UTC [DateTime] as ISO-8601 with an explicit offset.
 String formatIso8601WithOffset(DateTime value) {
@@ -215,7 +216,20 @@ class AnalysisRun {
     'bands': bands.map((band) => band.toJson()).toList(growable: false),
     'batch': batch,
     'calibration': calibration?.toJson(),
-    'lanes': lanes.map((lane) => lane.toJson()).toList(growable: false),
+    'lanes': <Map<String, Object?>>[
+      for (final lane in lanes)
+        <String, Object?>{
+          ...lane.toJson(),
+          ...() {
+            final aggregates = LaneAggregates.of(bandsForLane(lane.index));
+            return <String, Object?>{
+              'area_au': aggregates.areaAu,
+              'rf_start': aggregates.rfStart,
+              'rf_end': aggregates.rfEnd,
+            };
+          }(),
+        },
+    ],
     'main_band_index': <Map<String, Object?>>[
       for (final key in (mainBandIndexByLane.keys.toList()..sort()))
         <String, Object?>{

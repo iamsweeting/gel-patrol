@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +10,7 @@ import 'package:gel_patrol/domain/models/lane.dart';
 import 'package:gel_patrol/domain/params.dart';
 import 'package:gel_patrol/processor/dart_gel_processor.dart';
 import 'package:gel_patrol/processor/gel_processor.dart';
+import 'package:gel_patrol/processor/result_writer.dart';
 
 import 'p1_helpers.dart';
 
@@ -62,6 +64,21 @@ List<String> _warningCodes(AnalysisRun run) => <String>[
           .cast<Map<String, Object?>>())
     warning['code'] as String,
 ];
+
+
+const Set<String> specLaneKeys = <String>{
+  'lane_id', 'lane_index', 'role', 'role_source', 'sample_id',
+  'sample_id_source', 'sample_id_status', 'marker_match_score',
+  'left_x_px', 'right_x_px', 'centerline_px', 'origin_s_px', 'front_s_px',
+  'origin_source', 'front_source', 'rf_status',
+  'profile_s0_px', 'profile_step_px', 'profile_gray8_mean',
+  'profile_background_gray8_mean', 'profile_net_gray8_mean',
+  'band_count', 'area_au', 'main_band_id', 'rf_start', 'rf_end',
+};
+const Set<String> deferredLaneKeys = <String>{
+  'profile_s0_px', 'profile_step_px', 'profile_gray8_mean',
+  'profile_background_gray8_mean', 'profile_net_gray8_mean',
+};
 
 void main() {
   setUpAll(() {
@@ -398,4 +415,99 @@ void main() {
       );
     }
   });
+
+  test('P5-2g 八图 lanes[] 规范对齐', () async {
+    expect(_analysisCallCount, 9);
+    final expectedKeys = specLaneKeys.difference(deferredLaneKeys);
+    final all = <String>[...allFixtureRawNames, ...extendedFixtureRawNames];
+    double? csvDouble(String text) => text.isEmpty ? null : double.parse(text);
+    for (final fileName in all) {
+      final assay = extendedFixtureAssay[fileName] ?? 'auto';
+      final run = _runs['$fileName|$assay']!;
+      final json = run.toJson();
+      final lanesJson = (json['lanes'] as List<Object?>)
+          .cast<Map<String, Object?>>();
+      final csvRows = ResultWriter.encodeDataCsv(run)
+          .split('\n')
+          .where((line) => line.isNotEmpty)
+          .map((line) => line.split(','))
+          .toList();
+      final header = csvRows.first;
+      int col(String name) => header.indexOf(name);
+      expect(lanesJson, hasLength(run.laneCount), reason: fileName);
+      for (var i = 0; i < lanesJson.length; i++) {
+        final lj = lanesJson[i];
+        // T2: exactly specLaneKeys - deferredLaneKeys.
+        expect(lj.length, expectedKeys.length, reason: '$fileName T2 length');
+        expect(lj.keys.toSet().difference(expectedKeys), isEmpty,
+            reason: '$fileName T2 extra keys');
+        expect(expectedKeys.difference(lj.keys.toSet()), isEmpty,
+            reason: '$fileName T2 missing keys');
+        // T9: removed legacy keys are absent.
+        for (final oldKey in <String>[
+          'x_center_px', 'top_ref_y_px', 'dye_front_y_px', 'status_reasons',
+          'index', 'x_left_px', 'x_right_px',
+        ]) {
+          expect(lj.containsKey(oldKey), isFalse,
+              reason: '$fileName $oldKey must be absent');
+        }
+        // T5: contiguous lane_index.
+        expect(lj['lane_index'], i + 1, reason: '$fileName T5');
+        final row = csvRows[i + 1];
+        expect(int.parse(row[col('lane_index')]), i + 1,
+            reason: '$fileName T5 CSV');
+        // T6/T7.
+        expect(lj['role_source'], 'auto', reason: '$fileName T6');
+        expect(lj['marker_match_score'], isNull,
+            reason: '$fileName T7 GAP(P5-2c)');
+        final lane = run.lanes.firstWhere((l) => l.index == i + 1);
+        final laneBands = run.bandsForLane(lane.index);
+        // T3: area_au.
+        final area = (lj['area_au'] as num).toDouble();
+        final bandArea = laneBands.fold<double>(
+          0.0, (sum, band) => sum + (band.areaAu ?? 0.0));
+        expect(area, closeTo(bandArea, 1e-9), reason: '$fileName T3 bands');
+        expect(double.parse(row[col('area_au')]), closeTo(area, 1e-9),
+            reason: '$fileName T3 CSV/manifest');
+        // T4: rf_start/rf_end.
+        final rfStart = (lj['rf_start'] as num?)?.toDouble();
+        final rfEnd = (lj['rf_end'] as num?)?.toDouble();
+        final eligible = laneBands
+            .where((band) => band.rf != null &&
+                band.rf!.isFinite &&
+                (band.rfStatus == RfStatus.valid ||
+                    band.rfStatus == RfStatus.provisional))
+            .map((band) => band.rf!)
+            .toList();
+        if (eligible.isEmpty) {
+          expect(rfStart, isNull, reason: '$fileName T4 start');
+          expect(rfEnd, isNull, reason: '$fileName T4 end');
+        } else {
+          expect(rfStart, closeTo(eligible.reduce((a, b) => a < b ? a : b), 1e-9));
+          expect(rfEnd, closeTo(eligible.reduce((a, b) => a > b ? a : b), 1e-9));
+        }
+        final csvRfStart = csvDouble(row[col('rf_start')]);
+        final csvRfEnd = csvDouble(row[col('rf_end')]);
+        if (rfStart == null) {
+          expect(csvRfStart, isNull, reason: '$fileName T4 CSV start');
+        } else {
+          expect(csvRfStart, closeTo(rfStart, 1e-9), reason: '$fileName T4 CSV start');
+        }
+        if (rfEnd == null) {
+          expect(csvRfEnd, isNull, reason: '$fileName T4 CSV end');
+        } else {
+          expect(csvRfEnd, closeTo(rfEnd, 1e-9), reason: '$fileName T4 CSV end');
+        }
+        // T8: round-trip lossless and byte-identical.
+        final reloaded = Lane.fromJson(Map<String, Object?>.from(lj));
+        expect(reloaded.xCenter, closeTo(lane.xCenter, 1e-12));
+        expect(reloaded.topRefY, closeTo(lane.topRefY!, 1e-12));
+        expect(reloaded.dyeFrontY, closeTo(lane.dyeFrontY!, 1e-12));
+        expect(jsonEncode(reloaded.toJson()), jsonEncode(lane.toJson()),
+            reason: '$fileName T8');
+      }
+    }
+    expect(_analysisCallCount, 9);
+  });
+
 }

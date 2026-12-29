@@ -17,6 +17,12 @@ enum FrontSource { auto, manual, provisionalBottom, manualProvisional, none }
 
 enum OriginSource { auto, manual, none }
 
+enum RoleSource { auto, manual }
+
+extension RoleSourceInfo on RoleSource {
+  String get wireName => name;
+}
+
 /// The real processor currently uses the rectified top edge y=0 as the
 /// origin convention (no origin detector exists yet). Keep `origin_source=auto`
 /// because v0.4 has no `assumed` enum, but record this code on the lane and in
@@ -173,6 +179,7 @@ class Lane {
     required this.xRight,
     required this.xCenter,
     required this.role,
+    this.roleSource = RoleSource.auto,
     required this.sampleId,
     required this.bandCount,
     SampleIdSource? sampleIdSource,
@@ -222,6 +229,7 @@ class Lane {
   final double xRight;
   final double xCenter;
   final LaneRole role;
+  final RoleSource roleSource;
   final String? sampleId;
   final int bandCount;
   final SampleIdSource sampleIdSource;
@@ -332,6 +340,7 @@ class Lane {
     double? xRight,
     double? xCenter,
     LaneRole? role,
+    RoleSource? roleSource,
     Object? sampleId = _unset,
     int? bandCount,
     SampleIdSource? sampleIdSource,
@@ -349,6 +358,7 @@ class Lane {
       xRight: xRight ?? this.xRight,
       xCenter: xCenter ?? this.xCenter,
       role: role ?? this.role,
+      roleSource: roleSource ?? this.roleSource,
       sampleId: identical(sampleId, _unset)
           ? this.sampleId
           : sampleId as String?,
@@ -370,28 +380,36 @@ class Lane {
 
   Map<String, Object?> toJson() => <String, Object?>{
     'lane_id': laneId,
-    'index': index,
-    'x_left_px': xLeft,
-    'x_right_px': xRight,
-    'x_center_px': xCenter,
+    'lane_index': index,
     'role': role.name,
+    'role_source': roleSource.wireName,
     'sample_id': sampleId,
     'sample_id_source': sampleIdSourceWire(sampleIdSource),
     'sample_id_status': sampleIdStatusWire(sampleIdStatus),
-    'front_source': frontSource.wireName,
+    // GAP(P5-2c): marker auto-match score not computed yet; key is emitted as null per §5.6.
+    'marker_match_score': null,
+    'left_x_px': xLeft,
+    'right_x_px': xRight,
+    'centerline_px': centerlinePx,
     'origin_s_px': originSPx,
     'front_s_px': frontSPx,
     'origin_source': originSourceWire,
+    'front_source': frontSource.wireName,
     'rf_status': rfStatus.wireName,
-    'centerline_px': centerlinePx,
-    'main_band_id': mainBandId,
-    'top_ref_y_px': topRefY,
-    'dye_front_y_px': dyeFrontY,
     'band_count': bandCount,
-    'status_reasons': statusReasons,
+    'main_band_id': mainBandId,
   };
 
   factory Lane.fromJson(Map<String, Object?> json) {
+    if (!json.containsKey('lane_index') || json['lane_index'] is! int) {
+      throw const FormatException('Lane.lane_index is required');
+    }
+    if (!json.containsKey('left_x_px') || json['left_x_px'] is! num) {
+      throw const FormatException('Lane.left_x_px is required');
+    }
+    if (!json.containsKey('right_x_px') || json['right_x_px'] is! num) {
+      throw const FormatException('Lane.right_x_px is required');
+    }
     final rawCenterline = json['centerline_px'] as List<Object?>?;
     if (rawCenterline == null) {
       throw const FormatException('Lane.centerline_px is required');
@@ -403,27 +421,29 @@ class Lane {
             (value as num).toDouble(),
         ],
     ];
+    if (centerline.length < 2 || centerline.first[0] != centerline.last[0]) {
+      throw const FormatException(
+        'Lane.centerline_px must be a vertical two-point line for reload',
+      );
+    }
     return Lane(
-    index: json['index'] as int,
-    xLeft: (json['x_left_px'] as num).toDouble(),
-    xRight: (json['x_right_px'] as num).toDouble(),
-    xCenter: (json['x_center_px'] as num).toDouble(),
-    role: LaneRole.values.byName(json['role'] as String),
-    sampleId: json['sample_id'] as String?,
-    bandCount: json['band_count'] as int,
-    sampleIdSource: sampleIdSourceFromWire(json['sample_id_source'] as String),
-    sampleIdStatus: sampleIdStatusFromWire(json['sample_id_status'] as String),
-    frontSource: frontSourceFromWire(
-      (json['front_source'] as String?) ?? 'auto',
-    ),
-    centerlinePx: centerline,
-    mainBandId: json['main_band_id'] as String?,
-    topRefY: (json['top_ref_y_px'] as num?)?.toDouble(),
-    dyeFrontY: (json['dye_front_y_px'] as num?)?.toDouble(),
-    statusReasons:
-        ((json['status_reasons'] as List<Object?>?) ?? const <Object?>[])
-            .cast<String>(),
-  );
+      index: json['lane_index'] as int,
+      xLeft: (json['left_x_px'] as num).toDouble(),
+      xRight: (json['right_x_px'] as num).toDouble(),
+      xCenter: centerline.first[0],
+      role: LaneRole.values.byName(json['role'] as String),
+      roleSource: roleSourceFromWire((json['role_source'] as String?) ?? 'auto'),
+      sampleId: json['sample_id'] as String?,
+      bandCount: json['band_count'] as int,
+      sampleIdSource: sampleIdSourceFromWire(json['sample_id_source'] as String),
+      sampleIdStatus: sampleIdStatusFromWire(json['sample_id_status'] as String),
+      frontSource: frontSourceFromWire((json['front_source'] as String?) ?? 'auto'),
+      centerlinePx: centerline,
+      mainBandId: json['main_band_id'] as String?,
+      topRefY: centerline.first[1],
+      dyeFrontY: centerline.last[1],
+      statusReasons: ((json['status_reasons'] as List<Object?>?) ?? const <Object?>[]).cast<String>(),
+    );
   }
 }
 
@@ -586,3 +606,26 @@ class SampleIdAssigner {
   static bool eligibleForDefaultStatistics(Lane lane) =>
       eligibleForStatistics(lane);
 }
+
+
+RoleSource roleSourceFromWire(String value) => switch (value) {
+  'auto' => RoleSource.auto,
+  'manual' => RoleSource.manual,
+  _ => throw FormatException('Unknown role_source: $value'),
+};
+
+
+/// Pure-Dart warning projection for sample-id conflicts (P5-2g).
+List<Map<String, Object?>> idConflictWarnings(Iterable<Lane> lanes) => <Map<String, Object?>>[
+  for (final lane in lanes)
+    if (lane.statusReasons.contains('id_conflict'))
+      <String, Object?>{
+        'band_id': null,
+        'code': 'ID_CONFLICT',
+        'lane_id': lane.laneId,
+        'message': 'auto sample_id conflicts with an existing sample_id; '
+            'lane remains unassigned',
+        'module': 'lane',
+        'severity': 'warning',
+      },
+];

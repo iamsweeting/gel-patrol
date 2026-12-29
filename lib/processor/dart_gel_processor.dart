@@ -214,6 +214,7 @@ class DartGelProcessor implements GelProcessor {
     required List<LaneRole> roles,
     required LaneAssignment assignment,
     required List<int> bandCounts,
+    required RoleSource roleSource,
   }) {
     final lanes = <Lane>[];
     for (var i = 0; i < session.detection.bounds.length; i++) {
@@ -231,6 +232,7 @@ class DartGelProcessor implements GelProcessor {
           xRight: b.xRight,
           xCenter: b.xCenter,
           role: role,
+          roleSource: roleSource,
           sampleId: manualId,
           bandCount: bandCounts[i],
           frontSource: FrontSource.provisionalBottom,
@@ -282,6 +284,7 @@ class DartGelProcessor implements GelProcessor {
       roles: roles,
       assignment: assignment,
       bandCounts: counts,
+      roleSource: assignment.roles.isEmpty ? RoleSource.auto : RoleSource.manual,
     );
   }
 
@@ -435,6 +438,15 @@ class DartGelProcessor implements GelProcessor {
         'calibration',
         'assay_type=$assayType was inferred from the matched ladder '
             '(assay=auto); pass --assay dna|protein to declare the family',
+      );
+    }
+    for (final warning in idConflictWarnings(lanes)) {
+      addWarning(
+        warning['code'] as String,
+        warning['severity'] as String,
+        warning['module'] as String,
+        warning['message'] as String,
+        laneId: warning['lane_id'] as String?,
       );
     }
     if (assayType == 'unknown') {
@@ -637,6 +649,7 @@ class DartGelProcessor implements GelProcessor {
       roles: roles,
       assignment: assignment,
       bandCounts: bandCounts,
+      roleSource: assignment.roles.isEmpty ? RoleSource.auto : RoleSource.manual,
     );
     lanes = SampleIdAssigner.assignMissing(batchId: meta.batch, lanes: lanes);
     final lanesByIndex = <int, Lane>{

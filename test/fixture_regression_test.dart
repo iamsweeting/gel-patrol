@@ -660,11 +660,6 @@ void main() {
           .cast<Map<String, Object?>>();
       for (final laneJson in lanesJson) {
         expect(laneJson['origin_source'], 'auto', reason: name);
-        expect(
-          laneJson['status_reasons'] as List<Object?>,
-          contains(kOriginAssumedTopEdge),
-          reason: name,
-        );
       }
       expect(
         json['status_reasons'] as List<Object?>,
@@ -1242,7 +1237,7 @@ void main() {
     const expected = <String, Map<String, String>>{
       l01: <String, String>{
         'lanes':
-            'c036b181812ea6fc4fab2e9cf9bdb12627ec217a7cb1cbef6795aca524d36735',
+            '9f3a37d99771e3a2ac9b3d4fba336c855c92fc4392889550cbab7b53a7cd1158',
         'bands':
             '12ac3b1cb50036dd7ac4f2b49177e007850477aff82deaaecad484ff412cfc70',
         'calibration':
@@ -1252,7 +1247,7 @@ void main() {
       },
       l02: <String, String>{
         'lanes':
-            'f060d87fc1e3e2c9626b2fa46288d05dd981dd7efc36ec48ec13f01f08955537',
+            'c04adab368cba93f08857707cb4131deaf81bdb6e33817636422f6ca7b907d44',
         'bands':
             '0eeaf8b714c40ac5581f8f1f365dc10e4a5288d0be9d52d8cc5668d60f1cffb7',
         'calibration':
@@ -1262,7 +1257,7 @@ void main() {
       },
       l03: <String, String>{
         'lanes':
-            'cf9993a129c23c4f43bf71b5af570530736da38646cf9ece372488d572f9eee1',
+            '2f08c56cb0356fc2ec1a9c915b6f7ea492bd95fd4de188ede23aa8949c58612c',
         'bands':
             '2069751cc9d9aba85e10c9be5aadbab9d518ae00985480ad0e659664fcf10059',
         'calibration':
@@ -1272,7 +1267,7 @@ void main() {
       },
       l04: <String, String>{
         'lanes':
-            'f660b2c37946577ce63c0ac25dd286f23ac2fbda68df65b2ddb4d32e8b346ee9',
+            'a4f7b322349b87bf940ca0842e93f256097f7905f9847b5a7127d39165ee74d0',
         'bands':
             'f143405d19760fbb0d9ac94f6c9d24ee102d2c3449d92e68ce4c8dcd3784bc6b',
         'calibration':
@@ -1283,7 +1278,7 @@ void main() {
       },
       l05: <String, String>{
         'lanes':
-            'bc7516d0c5c363ca704fc0fece40fdb833a7c1c26328a71bc94e4b2d7dde1b78',
+            '019405b0eb2a95197c7bfdac07f1bce68a1e8bd0101df2df15eba9249c405877',
         'bands':
             '09c2cd585c40abaa39067c5a344b4676f4195908e7cb5a591dc44a6e9240ea3b',
         'calibration':

@@ -119,10 +119,11 @@ class FakeGelProcessor implements GelProcessor {
       lanes.add(
         Lane(
           index: i + 1,
-          xLeft: (fixtureLane['x_left_px'] as num).toDouble(),
-          xRight: (fixtureLane['x_right_px'] as num).toDouble(),
+          xLeft: (fixtureLane['left_x_px'] as num).toDouble(),
+          xRight: (fixtureLane['right_x_px'] as num).toDouble(),
           xCenter: xCenter,
           role: role,
+          roleSource: assignment.roles.isEmpty ? RoleSource.auto : RoleSource.manual,
           sampleId: sampleId,
           bandCount: role == LaneRole.empty ? 0 : fixtureBands.length,
           frontSource: frontSource,
