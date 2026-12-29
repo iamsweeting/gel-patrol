@@ -1,10 +1,16 @@
 # 阶段四 P5-2g：`lanes[]` 与数据规范 §5.6 对齐（第一部分）
 
-- 版本：v1.0（2026-12-29）
+- 版本：v1.1（2026-12-29）
 - 基线：`4eb33ca`（P5-2f-2 已推送，CI #29 SUCCESS，199 tests 全绿、analyze 0）
 - 性质：**schema 对齐批次**，不改算法、不改阈值、不改权重、不改 manifest/CSV 列结构
 - 本批范围：`lanes[]` 的 3 处改名、5 处新增、3 处删除、1 处迁移 + 数据规范 v0.6 + 5 个 `lanes` canonical hash 更新
-- 明确排除：`profile_s0_px` / `profile_step_px` / `profile_gray8_mean` / `profile_background_gray8_mean` / `profile_net_gray8_mean` 五个字段**不在本批**，见 §8
+- 明确排除：`profile_s0_px` / `profile_step_px` / `profile_gray8_mean` / `profile_background_gray8_mean` / `profile_net_gray8_mean` 五个字段**不在本批**，见 §8；band 级 `status_reasons` 也不在本批，见 §8.2
+
+## v1.1 变更（三条，均由 §1 实测结果触发）
+
+1. **§1 回填**：四项只读核查已在 `4eb33ca` 上执行完毕，0-A 与 0-B 全通过、无停下条件，结论与实测数字已写入 §1，不再重复执行；若后续代码改动导致这些前提变化，须重跑 0-A/0-B 并报我。
+2. **§6 改测试落位**：v1.0 让新建独立文件 `test/p5_2g_lane_json_test.dart` 逐图断言，这会**再跑一遍 9 次图像分析**（与 `p5_2f_extended_fixture_test.dart` 的 9 次重复），直接把全量测试并行负载翻倍并诱发既有用例超时。改为：T2–T9 并入 `test/p5_2f_extended_fixture_test.dart`，复用其顶层 `_runs` 缓存与既有 9 次分析；只有 T1（`LaneAggregates` 单测）和 T10（`id_conflict`）进新建的纯 Dart 轻量文件 `test/p5_2g_lane_aggregates_test.dart`，该文件不得分析任何图片。
+3. **§10 允许并发度收敛**：全量 `flutter test` 若因并行负载把既有用例推向超时，允许在 CI 与验证命令中固定 `--concurrency=2`，回执须给三组实测（默认并发 / `--concurrency=2` / 单文件），并说明这是并行度过高而非算法变慢。**仍禁止** `@Timeout` / `skip` / `retry`。
 
 ---
 
@@ -22,16 +28,33 @@
 
 ---
 
-## 1. 前置只读核查（**不改代码，先报，任一不满足即停下**）
+## 1. 前置只读核查（**已在 `4eb33ca` 上执行完毕，结论生效，不再重做**）
 
-在 `4eb33ca` 上写一次性探针（可用 `flutter test` 单文件或 `dart run`），对**八图**（`allFixtureRawNames` + `extendedFixtureRawNames`，N02 用 `protein`）逐道取证，回执中给出数字与反例清单：
+范围：八图（`allFixtureRawNames` + `extendedFixtureRawNames`，N02 用 `protein`）= 39 条 lane、257 个 band。
 
-1. **0-A 中心线形状**：每条 lane 的 `centerlinePx.length == 2` 且两点 `x` 相同；`centerlinePx[0][0] == lane.xCenter`；`centerlinePx[0][1] == lane.topRefY == 0.0`；`centerlinePx[1][1] == lane.dyeFrontY == (校正图高 − 1)`；`frontSource` 全为 `provisionalBottom`。
-2. **0-B `status_reasons` 与 warnings 的冗余度**：对每条 lane，验证 `lane.statusReasons ⊆ { 同 lane_id 的 warnings 的 code } ∪ { 根 status_reasons }`。有反例则列出 `图名 / lane_id / 缺失的 code`。
-3. **0-C band 级 `status_reasons`**：`bands[]` 在 `statusReasons` 非空时才输出该键（`lib/domain/models/band.dart:305`），这同样是规范外字段。八图上逐带统计是否存在；有则列出 `band_id` 与内容。
-4. **0-D 体积基线**：八图单份 DATA JSON 的字节数（min / median / max），供 §8 决策。
+**0-A 中心线形状 —— 通过（39/39，312 项全中，反例 0）**
 
-**停下条件**：0-A 或 0-B 任一不符 → 停止，只交 §1 报告，不得继续 §2 及之后。0-C / 0-D 只记录，不阻塞。
+`centerlinePx.length == 2`、两端 `x` 相同、`centerlinePx[0][0] == xCenter`、`centerlinePx[0][1] == topRefY == 0.0`、`centerlinePx[1][1] == dyeFrontY == rectified_height_px − 1`、`frontSource` 全 `provisionalBottom`，各图道数 7/8/4/2/3/3/8/4。
+→ §4.1 的"三字段可由 `centerline_px` 反推"成立，删除无损。
+
+**0-B `status_reasons` 冗余度 —— 通过（39/39，49 条 lane 级 code 零缺失，反例 0）**
+
+每条 lane 的 `statusReasons` 均被 `{同 lane_id 的 warnings code} ∪ {根 status_reasons}` 覆盖。
+→ §4.2 删除 lane 级 `status_reasons` 不丢信息，`id_conflict` 补齐 warning 后闭环。
+
+**0-C band 级 `status_reasons` —— 存在，本批不处理（见 §8.2）**
+
+257 个 band 中 180 个带 `status_reasons`，共 359 条 code、9 种组合：`fit_status_invalid`(+`below_loq`/`saturated`)、`front_provisional|rf_basis_provisional`(+`saturated`/`below_loq`)、`rf_out_of_range`(+`below_loq`/`saturated`)。
+
+**0-D DATA JSON 体积基线（N02 = protein）**
+
+| 图 | L01 | L02 | L03 | L04 | L05 | N01 | N02 | Q01 |
+|---|---|---|---|---|---|---|---|---|
+| 字节 | 50767 | 45992 | 55309 | 21443 | 29548 | 33499 | 80275 | 66584 |
+
+min 21443 / median 48379.5 / max 80275，合计 383417 字节。供 §8.1 的 `profile_*` 决策使用。
+
+**重启条件**：若 §2 之后发现 `_buildLanes` 的中心线构造或 `warnings` 生成逻辑被改动，0-A/0-B 的结论失效，必须重跑并把结果报我。
 
 ---
 
@@ -126,7 +149,11 @@
 
 ## 6. 断言清单（必须新增/改写并全绿）
 
-新增 `test/p5_2g_lane_json_test.dart`，八图（N02 用 `protein`）逐图断言：
+**测试落位（v1.1 修正，重要）**：八图相关断言（T2–T9）**并入现有 `test/p5_2f_extended_fixture_test.dart`**，作为该文件里的一个新 `test('P5-2g 八图 lanes[] 规范对齐')`，复用其顶层 `_runs` 缓存和既有的 9 次分析；该用例结束时仍须断言 `_analysisCallCount == 9`（即**不得**新增任何一次图像分析）。只有 T1 与 T10 进新建的纯 Dart 轻量文件 `test/p5_2g_lane_aggregates_test.dart`，该文件禁止 import `DartGelProcessor`、禁止读取任何 `gel-fixtures` 图片。
+
+若已按 v1.0 写了独立的 `test/p5_2g_lane_json_test.dart`（内含 9 次分析），删除它，内容搬进 `p5_2f` 文件。
+
+八图（N02 用 `protein`）逐图断言：
 
 | 编号 | 断言 |
 |---|---|
@@ -174,14 +201,25 @@ T2 用 `specLaneKeys.difference(deferredLaneKeys)`（21 项）。这样 §8 的�
 
 ---
 
-## 8. 明确排除项：`profile_*` 五个字段（P5-2g-2 才做）
+## 8. 明确排除项
+
+### 8.1 `profile_*` 五个字段（P5-2g-2 才做）
 
 理由：这五个字段是**轮廓采样向量**（`profile_gray8_mean` 等三数组 ＋ 起点/步长），属于处理器内部数据，当前 `Lane` 完全不持有；写入 DATA 会带来两件事必须先用数据决定：
 
-1. **体积**：每道采样点数 × 3 数组 × 40 余道，单份 DATA 可能增大一个数量级（§1 的 0-D 给了基线）。
+1. **体积**：每道采样点数 × 3 数组 × 40 余道，单份 DATA 可能增大一个数量级。0-D 基线为 min 21443 / median 48379.5 / max 80275 字节，g-2 开工前要求实测出"写入后 N02/Q01 的字节数增幅"，再决定是否接受。
 2. **hash 稳定性**：若 `profile_*` 进入 `lanes[]` 并参与 canonical hash，则以后任何检测算法微调都会改变基线 hash，使"基线不许动"这条护栏失效。要么不写入 DATA（改规范降级为诊断可选），要么写入但把 `profile_*` 排除出 hash 计算口径——**这是规范级决策，需要我先裁决，不能由执行侧自行选择**。
 
-所以本批不碰。§1 的 0-D 数据 + 下一批开工前我会给出口径。
+所以本批不碰。
+
+### 8.2 band 级 `status_reasons`（另立 P5-2h，本批不碰）
+
+0-C 实测：257 个 band 中 180 个带 `status_reasons`（359 条 code、9 种组合）。它同样是 §5.7 之外的字段，但**本批不能动**，原因有二：
+
+1. 它位于 `bands` 块内，删除会改变 **5 个 `bands` canonical hash**，直接违反 §7"只许动 5 个 `lanes` hash"。
+2. 删之前必须先做冗余度核查（我的判断待你验证）：`below_loq` / `saturated` ↔ `quant_status`，`rf_out_of_range` ↔ `size_status = out_of_range` / `size_extrapolated`，`front_provisional` / `rf_basis_provisional` ↔ band 级 `rf_status = provisional`，`fit_status_invalid` ↔ `fit_model = none`。若四类都能由既有枚举推出，则该字段可删、信息不丢；只要有一类推不出，就必须保留并补进规范 v0.7。
+
+本批**只记录、只登记**，不得顺手处理，也不得先把 band 模型改掉一半。
 
 ---
 
@@ -199,13 +237,16 @@ T2 用 `specLaneKeys.difference(deferredLaneKeys)`（21 项）。这样 §8 的�
 
 ## 10. 提交与验证
 
-分三步，每步独立 commit、独立全量验证：
+分五步，每步独立 commit、独立全量验证：
+
+**step 0a（文档 v1.0 原件入库）**：`docs/阶段四-P5-2g泳道JSON对齐任务书.md`（v1.0 原文，即已通过 `012415d7…c9fe` 校验的那份）。commit message：`docs: 阶段四-P5-2g 泳道 JSON 对齐任务书 v1.0`。
+**step 0b（文档 v1.1 覆盖）**：用本次下发的 v1.1 覆盖同一文件，commit message：`docs: P5-2g 任务书 v1.1（测试落位并入 2f 复用 9 次分析、允许并发收敛）`。两个文档 commit 必须分开，保留"先出 v1.0、后因实测改口径"的审计痕迹。
 
 **step 1（重构，零行为变化）**：新增 `lib/domain/lane_aggregates.dart`，`manifest.dart` 与 `result_writer.dart` 改用它。
 验收：`flutter test` 全绿；八图 `manifest.csv` 与 DATA `CSV` 的 sha256 **前后逐字节不变**（回执给 16 个值）；20 个 canonical hash 一个不动。
 
-**step 2（字段对齐）**：`lane.dart` / `analysis_run.dart` / `dart_gel_processor.dart` / `fake_gel_processor.dart` / `fake_analysis.json` / `docs/数据规范.md` v0.6 / 新增 `test/p5_2g_lane_json_test.dart` / 改写 `fixture_regression_test.dart` 中对 `status_reasons` 的旧断言 / 更新 `p1_helpers.dart` 的 5 个 `lanes` hash。
-验收：`flutter test` 全绿（202+ tests）、`flutter analyze` 0 issues；T1–T10 全绿；15 个未变 hash 逐字节不变。
+**step 2（字段对齐）**：`lane.dart` / `analysis_run.dart` / `dart_gel_processor.dart` / `fake_gel_processor.dart` / `fake_analysis.json` / `docs/数据规范.md` v0.6 / `test/p5_2f_extended_fixture_test.dart`（并入 T2–T9 + 保持 `_analysisCallCount == 9`）/ 新增 `test/p5_2g_lane_aggregates_test.dart`（T1、T10，纯 Dart）/ 改写 `fixture_regression_test.dart` 中对 lane 级 `status_reasons` 的旧断言 / 更新 `p1_helpers.dart` 的 5 个 `lanes` hash。
+验收：`flutter test` 全绿（201+ tests）、`flutter analyze` 0 issues；T1–T10 全绿；15 个未变 hash 逐字节不变；`p5_2f` 文件内 `_analysisCallCount` 仍为 9。
 
 **step 3（回执留档）**：`docs/阶段四-P5-2g回执.md`。
 
@@ -215,11 +256,15 @@ T2 用 `specLaneKeys.difference(deferredLaneKeys)`（21 项）。这样 §8 的�
 Set-Location C:\Agent\DAN-DNA
 $env:Path='C:\Program Files\Git\cmd;'+$env:Path
 flutter analyze
-flutter test --reporter compact
-flutter test test/p5_2g_lane_json_test.dart --reporter expanded
+flutter test --reporter compact                    # 第 1 组：默认并发
+flutter test --reporter compact --concurrency=2    # 第 2 组：并发 2
+flutter test test/p5_2f_extended_fixture_test.dart --reporter expanded   # 第 3 组：单文件
+flutter test test/p5_2g_lane_aggregates_test.dart --reporter expanded
 ```
 
-推送：
+若第 1 组因并行负载出现既有用例超时、第 2 组与第 3 组全绿，则把 `--concurrency=2` 写进 `.github/workflows/` 的测试步骤并单独说明，回执给三组实测耗时对比；**不得**改 `@Timeout`、不得加 `skip`、不得把慢用例删掉。
+
+推送（每步单独推）：
 
 ```powershell
 git -c http.version=HTTP/1.1 push origin main
@@ -231,5 +276,6 @@ git -c http.version=HTTP/1.1 push origin main
 
 1. **改动文件清单**（新增 / 修改 / 删除，逐文件），外加 §1 的四项核查结果（0-A / 0-B / 0-C / 0-D，带数字与反例）。
 2. **关键函数签名与常量原文**：`LaneAggregates.of`、`Lane` 新增字段与 `toJson` 的 21 个键、`specLaneKeys` 与 `deferredLaneKeys` 原文、`RoleSource` 枚举。
-3. **可运行验证方式与实测**：全量测试条数、analyze 结论、T1–T10 逐条通过证据、5 个 `lanes` hash 的 old→new 五行表、15 个未变 hash 的核对、16 个 CSV/manifest sha256 的前后对照、八图逐道 round-trip 无损。每个 commit 的 hash 与推送结果（附本地/远端 HEAD）。
-4. **已知限制**：`marker_match_score` 全 `null` 的语义缺口（P5-2c）、`profile_*` 五个字段仍缺（P5-2g-2）、以及 §1 发现的任何规范/实现不符。
+3. **可运行验证方式与实测**：全量测试条数、analyze 结论、T1–T10 逐条通过证据、5 个 `lanes` hash 的 old→new 五行表、15 个未变 hash 的核对、16 个 CSV/manifest sha256 的前后对照、八图逐道 round-trip 无损、`p5_2f` 文件内 `_analysisCallCount == 9` 的证据、三组耗时实测（默认并发 / `--concurrency=2` / 单文件）及哪一组出现了超时与具体用例名。每个 commit 的 hash 与推送结果（附本地/远端 HEAD）。
+4. **已知限制**：`marker_match_score` 全 `null` 的语义缺口（P5-2c）、`profile_*` 五个字段仍缺（P5-2g-2）、band 级 `status_reasons` 仍输出（P5-2h，已按 §8.2 登记不动）、以及 §1 发现的任何规范/实现不符。
+5. **规范偏离登记**：本批结束时 `lanes[]` 与 §5.6 的差距只剩 `profile_*` 五项；`bands[]` 与 §5.7 的差距为 `status_reasons` 一项。回执须给出这个"剩余差距表"，供我排下一批。
