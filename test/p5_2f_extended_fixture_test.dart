@@ -16,8 +16,10 @@ final Map<String, AnalysisRun> _runs = <String, AnalysisRun>{};
 late Directory _sharedHome;
 late AnalysisParams _sharedParams;
 var _batchSequence = 0;
+var _analysisCallCount = 0;
 
 Future<AnalysisRun> _analyzeOnce(String fileName, String assay) async {
+  _analysisCallCount++;
   final params = _sharedParams;
   final batch = '20261228_B'
       '${(_batchSequence++).toString().padLeft(3, '0')}';
@@ -69,7 +71,7 @@ void main() {
 
   group('P5-2f 扩展三图身份', () {
     test('N01', () async {
-      await _preload(<(String, String)>[(n01, 'auto')]);
+      await _preload(<(String, String)>[(l01, 'auto'), (n01, 'auto')]);
     final n01Run = await _analyze(n01, extendedFixtureAssay[n01]!);
     expect(n01Run.laneCount, 3);
     final n01Widths = <double>[
@@ -117,6 +119,7 @@ void main() {
       await _preload(<(String, String)>[
         (n02, 'protein'),
         (n02, 'auto'),
+        (l02, 'auto'),
       ]);
     final n02ProteinRun = await _analyze(
       n02,
@@ -181,7 +184,12 @@ void main() {
     });
 
     test('Q01', () async {
-      await _preload(<(String, String)>[(q01, 'auto')]);
+      await _preload(<(String, String)>[
+        (q01, 'auto'),
+        (l03, 'auto'),
+        (l04, 'auto'),
+        (l05, 'auto'),
+      ]);
     final q01Run = await _analyze(q01, extendedFixtureAssay[q01]!);
     expect(q01Run.laneCount, 4);
     expect(q01Run.bandCount, 55);
@@ -236,5 +244,158 @@ void main() {
 
   });
 
-
+  test('P5-2f 八图 schema 全表', () async {
+    expect(_analysisCallCount, 9);
+    const allowedModules = <String>{
+      'quality',
+      'geometry',
+      'lane',
+      'band',
+      'rf',
+      'calibration',
+      'quantification',
+      'edit',
+    };
+    const allowedSeverities = <String>{'info', 'warning', 'error'};
+    const requiredWarnings = <String, Set<String>>{
+      n01: <String>{
+        'LANE_TOO_NARROW',
+        'CALIBRATION_UNAVAILABLE',
+        'LADDER_TOP_BANDS_MISSING',
+        'CALIBRATION_RF_SPAN_TOO_NARROW',
+        'ASSAY_INFERRED_FROM_LADDER',
+      },
+      // N02's schema row uses the declared protein identity.
+      n02: <String>{'LANE_SET_NO_MARKER'},
+      q01: <String>{'LANE_WIDTH_OUTLIER'},
+    };
+    const forbiddenWarnings = <String, Set<String>>{
+      n01: <String>{'LANE_WIDTH_OUTLIER', 'CONTRAST_VETO'},
+      n02: <String>{
+        'LANE_WIDTH_OUTLIER',
+        'LANE_TOO_NARROW',
+        'ASSAY_INFERRED_FROM_LADDER',
+        'ASSAY_UNRESOLVED',
+        'CALIBRATION_UNAVAILABLE',
+        'CONTRAST_VETO',
+      },
+      q01: <String>{
+        'LANE_TOO_NARROW',
+        'CALIBRATION_UNAVAILABLE',
+        'CONTRAST_VETO',
+      },
+    };
+    const contrastVetoValues = <String, double>{
+      n01: 59.80693449559183,
+      l03: 64.1468479595547,
+      l04: 69.78279753631843,
+    };
+    final all = <String>[...allFixtureRawNames, ...extendedFixtureRawNames];
+    expect(all, hasLength(8));
+    for (final fileName in all) {
+      final assay = extendedFixtureAssay[fileName] ?? 'auto';
+      final key = '$fileName|$assay';
+      expect(
+        _runs.containsKey(key),
+        isTrue,
+        reason: '$key must be preloaded by the identity Future.wait',
+      );
+      final run = _runs[key]!;
+      final json = run.toJson();
+      final warnings = (json['warnings'] as List<Object?>)
+          .cast<Map<String, Object?>>();
+      final checks = run.quality!.checks;
+      expect(warnings, isNotEmpty, reason: fileName);
+      for (final warning in warnings) {
+        expect(
+          allowedModules.contains(warning['module']),
+          isTrue,
+          reason: '$fileName warning ${warning['code']} '
+              'module=${warning['module']}',
+        );
+        expect(
+          allowedSeverities.contains(warning['severity']),
+          isTrue,
+          reason: '$fileName warning ${warning['code']} '
+              'severity=${warning['severity']}',
+        );
+      }
+      for (final check in checks) {
+        expect(
+          allowedSeverities.contains(check.severity),
+          isTrue,
+          reason: '$fileName check ${check.code} severity=${check.severity}',
+        );
+      }
+      final warningCodes = <String>{
+        for (final warning in warnings) warning['code'] as String,
+      };
+      final required = requiredWarnings[fileName];
+      if (required != null) {
+        expect(
+          warningCodes.containsAll(required),
+          isTrue,
+          reason: '$fileName missing required warning: '
+              '${required.difference(warningCodes)}',
+        );
+      }
+      final forbidden = forbiddenWarnings[fileName] ?? const <String>{};
+      expect(
+        warningCodes.intersection(forbidden),
+        isEmpty,
+        reason: '$fileName forbidden warnings: '
+            '${warningCodes.intersection(forbidden)}',
+      );
+      final vetoChecks = checks
+          .where((check) => check.code == 'CONTRAST_VETO')
+          .toList();
+      final vetoValue = contrastVetoValues[fileName];
+      if (vetoValue != null) {
+        expect(
+          warningCodes.contains('CONTRAST_VETO'),
+          isFalse,
+          reason: '$fileName CONTRAST_VETO belongs to quality.checks',
+        );
+        expect(vetoChecks, hasLength(1), reason: fileName);
+        expect(vetoChecks.single.severity, 'warning', reason: fileName);
+        expect(vetoChecks.single.passed, isFalse, reason: fileName);
+        expect(
+          vetoChecks.single.valueNumber,
+          closeTo(vetoValue, 1e-12),
+          reason: fileName,
+        );
+        expect(vetoChecks.single.thresholdNumber, 70.0, reason: fileName);
+        expect(vetoChecks.single.valueNumber, closeTo(vetoValue, 1e-12));
+      } else {
+        expect(vetoChecks, isEmpty, reason: fileName);
+      }
+    }
+    expect(_analysisCallCount, 9);
+    for (final fileName in all) {
+      final assay = extendedFixtureAssay[fileName] ?? 'auto';
+      final run = _runs['$fileName|$assay']!;
+      final warningCodes = (run.toJson()['warnings'] as List<Object?>)
+          .cast<Map<String, Object?>>()
+          .map((warning) => warning['code'] as String)
+          .toList()
+        ..sort();
+      final checkCodes = (run.quality!.checks.map((check) => check.code))
+          .toList()
+        ..sort();
+      final cal = run.calibration;
+      stdout.writeln(
+        'P5-2f schema row: $fileName assay=$assay '
+        'lanes=${run.laneCount} bands=${run.bandCount} '
+        'assay_type=${run.assayType} size_unit=${run.unit} '
+        'overall=${run.overallStatus.wireName} '
+        'score=${run.quality!.score} gate=${run.quality!.gateStatus} '
+        'fit=${cal?.fitStatus.name ?? 'null'} '
+        'ladder=${cal?.ladderId ?? 'null'} n=${cal?.nAnchors ?? 'null'} '
+        'a=${cal?.a ?? 'null'} b=${cal?.b ?? 'null'} '
+        'r2=${cal?.r2 ?? 'null'} '
+        'warnings=${warningCodes.join('|')} '
+        'checks=${checkCodes.join('|')}',
+      );
+    }
+  });
 }
