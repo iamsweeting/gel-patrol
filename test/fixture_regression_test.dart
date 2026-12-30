@@ -824,7 +824,6 @@ void main() {
         'rmse_log10_size',
         'extrapolation_margin_rf',
         'anchors',
-        'unit',
       }, reason: name);
       final anchorsJson = (calibrationJson['anchors'] as List<Object?>)
           .cast<Map<String, Object?>>();
@@ -1234,6 +1233,7 @@ void main() {
   });
 
   test('P5-2d T5 五图四块逐字段零变化（lanes/bands/calibration/quality canonical hash）', () {
+    // P5-2i：calibration 移除 §5.8 表外键 unit，L01/L02/L03/L05 calibration canonical hash 有意更新；lanes/bands/quality 与 L04 (null) 不变
     const expected = <String, Map<String, String>>{
       l01: <String, String>{
         'lanes':
@@ -1241,7 +1241,7 @@ void main() {
         'bands':
             '12ac3b1cb50036dd7ac4f2b49177e007850477aff82deaaecad484ff412cfc70',
         'calibration':
-            'ed4c04e7e2d2d1d48d36865df2bbe97015271245d65939dffa7c45618c2e4a17',
+            '0f91f34557e383154b7978cb7682d466c7b4c82952c3d614527671d54393d9bd',
         'quality':
             '38753d8909bf028e286e1300194e910821cb70ac629e415fc4f377079be78b8a',
       },
@@ -1251,7 +1251,7 @@ void main() {
         'bands':
             '0eeaf8b714c40ac5581f8f1f365dc10e4a5288d0be9d52d8cc5668d60f1cffb7',
         'calibration':
-            '7d1413fd131939fa338b0ef73ce965a74ddbb49261bcf41b01e1c1e51765552e',
+            'ddfb32881183fb599f8ee0ccca97bb177e3e9f313bf274745eb0ae3036abe7c3',
         'quality':
             '2c9adc9bc3ff60664a5c6f849b188a8d64060954faa3f3e2c0ed5661eb521dc9',
       },
@@ -1261,7 +1261,7 @@ void main() {
         'bands':
             '2069751cc9d9aba85e10c9be5aadbab9d518ae00985480ad0e659664fcf10059',
         'calibration':
-            'aef2271e00f665a1862449e7cfd0d8332dd26f9b8d5273281e165834daef4916',
+            '2e4c60a0d15632e9f3a85c44dcc49528b3b5b668576fc4ddcfbed8b990a2bddd',
         'quality':
             'f9d845fc2a67f5885108fb0253ca3e6c6370062c188e6095c494649e934d13c7',
       },
@@ -1282,7 +1282,7 @@ void main() {
         'bands':
             '09c2cd585c40abaa39067c5a344b4676f4195908e7cb5a591dc44a6e9240ea3b',
         'calibration':
-            '7591abf0ddcd21e81ceec95f7498f07cb4464e3d8b133b7375477d5e3360b5ee',
+            'b1518ba198ee1bd2acaf3d11bf05469edba370617bcce41c444bb725485a467f',
         'quality':
             '6cbb9f5430d3718a42aac04283d6a7071b951c4eb5780f78aef2c3f15ba6b522',
       },

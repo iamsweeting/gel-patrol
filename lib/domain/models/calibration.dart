@@ -314,8 +314,6 @@ class CalibrationCurve {
     'anchors': <Map<String, Object?>>[
       for (final anchor in anchors) anchor.toJson(),
     ],
-    // Not in v0.4 5.8; retained temporarily for P5-2c cleanup.
-    'unit': unit,
   };
 
   factory CalibrationCurve.fromJson(Map<String, Object?> json) {

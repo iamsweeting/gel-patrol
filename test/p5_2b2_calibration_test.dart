@@ -165,7 +165,6 @@ void main() {
       'rmse_log10_size',
       'extrapolation_margin_rf',
       'anchors',
-      'unit',
     });
     final anchorsJson = (calibrationJson['anchors'] as List<Object?>)
         .cast<Map<String, Object?>>();

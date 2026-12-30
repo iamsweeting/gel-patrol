@@ -30,7 +30,8 @@ void main() {
       fitted.toJson()['curve_b_log10_size_per_rf'],
       closeTo(-2.0, 1e-12),
     );
-    expect(fitted.toJson()['unit'], 'bp');
+    expect(fitted.unit, 'bp');
+    expect(fitted.toJson().containsKey('unit'), isFalse);
   });
 
   test('P5-2a 曲线：b>=0 强制 fit_status=rejected，并可报告 CURVE_NON_MONOTONIC', () {
