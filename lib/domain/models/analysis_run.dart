@@ -209,12 +209,9 @@ class AnalysisRun {
 
   Map<String, Object?> toJson() => <String, Object?>{
     'analysis_id': analysisId,
-    'algo_version': algoVersion,
-    'analyzed_at': analyzedAt,
     'assay_type': assayType,
     'assay_input': assayInput,
     'bands': bands.map((band) => band.toJson()).toList(growable: false),
-    'batch': batch,
     'calibration': calibration?.toJson(),
     'lanes': <Map<String, Object?>>[
       for (final lane in lanes)
@@ -242,15 +239,22 @@ class AnalysisRun {
     'params_calibration_status': paramsCalibrationStatus.wireName,
     'parent_revision': parentRevision,
     'params_snapshot_sha256': paramsSnapshotSha256,
-    'project': project,
     'quality': quality?.toJson(),
-    'raw_file': rawFile,
-    'raw_sha256_12': rawSha25612,
     'revision': revision,
     'schema_version': schemaVersion,
     'status_reasons': statusReasons,
-    'unit': unit,
     ...v04Extras,
+    if (!v04Extras.containsKey('algorithm_version'))
+      'algorithm_version': algoVersion,
+    if (!v04Extras.containsKey('created_at')) 'created_at': analyzedAt,
+    if (!v04Extras.containsKey('project_code')) 'project_code': project,
+    if (!v04Extras.containsKey('batch_id')) 'batch_id': batch,
+    if (!v04Extras.containsKey('size_unit')) 'size_unit': unit,
+    if (!v04Extras.containsKey('raw_image'))
+      'raw_image': <String, Object?>{
+        'file_name': rawFile,
+        'sha256': rawSha25612,
+      },
   };
 
   factory AnalysisRun.fromJson(Map<String, Object?> json) {
@@ -260,6 +264,7 @@ class AnalysisRun {
         .cast<Map<String, Object?>>();
     final rawMain =
         (json['main_band_index'] as List<Object?>?) ?? const <Object?>[];
+    final rawFileName = _rawFileName(json);
     return AnalysisRun(
       schemaVersion: (json['schema_version'] as String?) ?? '2.0',
       paramsCalibrationStatus: paramCalibrationStatusFromWire(
@@ -268,18 +273,22 @@ class AnalysisRun {
       assayType: (json['assay_type'] as String?) ?? 'nucleic_acid_agarose',
       assayInput: (json['assay_input'] as String?) ?? 'auto',
       analysisId: json['analysis_id'] as String,
-      baseName: _deriveBase(json['raw_file'] as String),
-      analyzedAt: json['analyzed_at'] as String,
-      project: json['project'] as String,
-      batch: json['batch'] as String,
+      baseName: _deriveBase(rawFileName),
+      analyzedAt: _requiredRootString(json, 'analyzed_at', 'created_at'),
+      project: _requiredRootString(json, 'project', 'project_code'),
+      batch: _requiredRootString(json, 'batch', 'batch_id'),
       operator: json['operator'] as String,
-      algoVersion: json['algo_version'] as String,
+      algoVersion: _requiredRootString(
+        json,
+        'algo_version',
+        'algorithm_version',
+      ),
       revision: json['revision'] as int,
       parentRevision: json['parent_revision'] as int?,
       paramsSnapshotSha256: json['params_snapshot_sha256'] as String,
-      rawFile: json['raw_file'] as String,
-      rawSha25612: json['raw_sha256_12'] as String,
-      unit: json['unit'] as String,
+      rawFile: rawFileName,
+      rawSha25612: _rawSha25612(json),
+      unit: _requiredRootString(json, 'unit', 'size_unit'),
       lanes: rawLanes.map(Lane.fromJson).toList(growable: false),
       bands: rawBands.map(Band.fromJson).toList(growable: false),
       calibration: json['calibration'] == null
@@ -323,6 +332,48 @@ String _deriveBase(String rawFile) {
   final dot = base.lastIndexOf('.');
   if (dot > 0) base = base.substring(0, dot);
   return base;
+}
+
+String _requiredRootString(
+  Map<String, Object?> json,
+  String legacyKey,
+  String canonicalKey,
+) {
+  final legacy = json[legacyKey];
+  if (legacy is String && legacy.isNotEmpty) return legacy;
+  final canonical = json[canonicalKey];
+  if (canonical is String && canonical.isNotEmpty) return canonical;
+  throw FormatException(
+    'AnalysisRun.$legacyKey or AnalysisRun.$canonicalKey is required',
+  );
+}
+
+String _rawFileName(Map<String, Object?> json) {
+  final legacy = json['raw_file'];
+  if (legacy is String && legacy.isNotEmpty) return legacy;
+  final rawImage = json['raw_image'];
+  if (rawImage is Map) {
+    final fileName = rawImage['file_name'];
+    if (fileName is String && fileName.isNotEmpty) return fileName;
+  }
+  throw const FormatException(
+    'AnalysisRun.raw_file or AnalysisRun.raw_image.file_name is required',
+  );
+}
+
+String _rawSha25612(Map<String, Object?> json) {
+  final legacy = json['raw_sha256_12'];
+  if (legacy is String && legacy.isNotEmpty) return legacy;
+  final rawImage = json['raw_image'];
+  if (rawImage is Map) {
+    final sha256 = rawImage['sha256'];
+    if (sha256 is String && sha256.length >= 12) {
+      return sha256.substring(0, 12);
+    }
+  }
+  throw const FormatException(
+    'AnalysisRun.raw_sha256_12 or AnalysisRun.raw_image.sha256 is required',
+  );
 }
 
 const Object _unsetRunValue = Object();

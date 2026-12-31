@@ -286,9 +286,9 @@ void main() {
               ).readAsString(),
             )
             as Map<String, Object?>;
-    expect(jsonA['analyzed_at'], isNot(jsonB['analyzed_at']));
-    jsonA.remove('analyzed_at');
-    jsonB.remove('analyzed_at');
+    expect(jsonA['created_at'], isNot(jsonB['created_at']));
+    jsonA.remove('created_at');
+    jsonB.remove('created_at');
     expect(jsonA, jsonB);
     final manifestA = (await File(
       p.join(batchDir(homeA), 'manifest.csv'),

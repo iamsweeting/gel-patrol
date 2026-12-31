@@ -421,7 +421,7 @@ void main() {
       expect(run.unit, expectedUnit, reason: name);
       expect(run.calibration?.unit ?? expectedUnit, expectedUnit, reason: name);
       final json = run.toJson();
-      expect(json['unit'], expectedUnit, reason: name);
+      expect(json.containsKey('unit'), isFalse, reason: name);
       expect(json['size_unit'], expectedUnit, reason: name);
       expect(jsonEncode(json), isNot(contains('"kDa"')), reason: name);
       final bands = (json['bands'] as List<Object?>)

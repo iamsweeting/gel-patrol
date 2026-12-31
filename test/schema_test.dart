@@ -82,7 +82,8 @@ void main() {
         expect(band['size_kda'], isNull);
       }
     }
-    expect(json['unit'], 'bp');
+    expect(json['size_unit'], 'bp');
+    expect(json.containsKey('unit'), isFalse);
   });
 
   test('json 往返后数值按最短往返表示等价，不做六位定点截断', () async {
@@ -188,5 +189,93 @@ void main() {
         reason: 'warning ${warning['code']} severity=${warning['severity']}',
       );
     }
+  });
+
+  test('根对象仅输出 v0.4 规范键，7 个历史别名不再序列化', () async {
+    final run = await makeRun();
+    final json = run.toJson();
+    for (final legacy in <String>[
+      'algo_version',
+      'analyzed_at',
+      'project',
+      'batch',
+      'raw_file',
+      'raw_sha256_12',
+      'unit',
+    ]) {
+      expect(json.containsKey(legacy), isFalse, reason: legacy);
+    }
+    expect(json['algorithm_version'], run.algoVersion);
+    expect(json['created_at'], run.analyzedAt);
+    expect(json['project_code'], run.project);
+    expect(json['batch_id'], run.batch);
+    final rawImage = (json['raw_image'] as Map).cast<String, Object?>();
+    expect(rawImage['file_name'], run.rawFile);
+    expect((rawImage['sha256'] as String).substring(0, 12), run.rawSha25612);
+    expect(json['size_unit'], run.unit);
+  });
+
+  test('fromJson 旧键优先、新键回退；新旧皆缺明确报错', () async {
+    final run = await makeRun();
+    final base = run.toJson();
+
+    // (a) 新键回退：旧键已不在 toJson 输出中。
+    final restored = AnalysisRun.fromJson(Map<String, Object?>.from(base));
+    expect(restored.analyzedAt, run.analyzedAt);
+    expect(restored.project, run.project);
+    expect(restored.batch, run.batch);
+    expect(restored.algoVersion, run.algoVersion);
+    expect(restored.rawFile, run.rawFile);
+    expect(restored.rawSha25612, run.rawSha25612);
+    expect(restored.unit, run.unit);
+
+    // (b) 旧键优先：保留新键的同时写回可区分的旧值。
+    final legacy = Map<String, Object?>.from(base)
+      ..['analyzed_at'] = '2025-01-02T03:04:05+08:00'
+      ..['project'] = 'OLD'
+      ..['batch'] = 'OLD_B'
+      ..['algo_version'] = '0.0'
+      ..['raw_file'] = 'OLD.png'
+      ..['raw_sha256_12'] = '000000000000'
+      ..['unit'] = 'kda';
+    final old = AnalysisRun.fromJson(legacy);
+    expect(old.analyzedAt, '2025-01-02T03:04:05+08:00');
+    expect(old.project, 'OLD');
+    expect(old.batch, 'OLD_B');
+    expect(old.algoVersion, '0.0');
+    expect(old.rawFile, 'OLD.png');
+    expect(old.rawSha25612, '000000000000');
+    expect(old.unit, 'kda');
+    expect(old.baseName, 'OLD');
+
+    // (c) 新旧皆缺必须抛错。
+    for (final pair in <(String, String)>[
+      ('analyzed_at', 'created_at'),
+      ('project', 'project_code'),
+      ('batch', 'batch_id'),
+      ('algo_version', 'algorithm_version'),
+      ('raw_file', 'raw_image'),
+      ('raw_sha256_12', 'raw_image'),
+      ('unit', 'size_unit'),
+    ]) {
+      final missing = Map<String, Object?>.from(base)
+        ..remove(pair.$1)
+        ..remove(pair.$2);
+      expect(
+        () => AnalysisRun.fromJson(missing),
+        throwsFormatException,
+        reason: '${pair.$1}/${pair.$2}',
+      );
+    }
+    final noFileName = Map<String, Object?>.from(base);
+    noFileName['raw_image'] = Map<String, Object?>.from(
+      (base['raw_image'] as Map).cast<String, Object?>(),
+    )..remove('file_name');
+    expect(() => AnalysisRun.fromJson(noFileName), throwsFormatException);
+    final noSha = Map<String, Object?>.from(base);
+    noSha['raw_image'] = Map<String, Object?>.from(
+      (base['raw_image'] as Map).cast<String, Object?>(),
+    )..remove('sha256');
+    expect(() => AnalysisRun.fromJson(noSha), throwsFormatException);
   });
 }
