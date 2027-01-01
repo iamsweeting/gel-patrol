@@ -197,4 +197,28 @@ void main() {
     expect(withProfile.diagnosticProfile, isNotNull);
     expect(withProfile.diagnosticProfile!.gray8Mean, <double>[10, 20]);
   });
+
+  test('P5-2g-2 整数倍弧长包含末点且不越界', () {
+    final gray = Gray8Image(<List<int>>[
+      <int>[128, 128, 128, 128],
+    ]);
+    final profile = sampleLaneDiagnosticProfile(
+      gray,
+      xLeft: 0,
+      xRight: 4,
+      centerlinePx: const <List<double>>[
+        <double>[2, 0],
+        <double>[2, 0.3],
+      ],
+      stepPx: 0.1,
+      coreWidthFraction: 1.0,
+      backgroundWindowPx: 1,
+    );
+    // 0.3 / 0.1 在二进制浮点下可能略小于 3；必须得到 s=0,0.1,0.2,0.3 四点。
+    expect(profile.gray8Mean, hasLength(4));
+    expect(profile.stepPx, 0.1);
+    expect((profile.gray8Mean.length - 1) * profile.stepPx, closeTo(0.3, 1e-12));
+    expect(profile.gray8Mean.length * profile.stepPx, greaterThan(0.3));
+  });
+
 }

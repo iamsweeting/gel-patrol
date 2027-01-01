@@ -69,7 +69,13 @@ LaneDiagnosticProfile sampleLaneDiagnosticProfile(
     coreLeft = (center - coreWidth / 2.0).round().clamp(left, right - 1);
     coreRight = (center + coreWidth / 2.0).round().clamp(coreLeft + 1, right);
   }
-  final count = ((total - s0Px) / stepPx).floor() + 1;
+  final tolerance = 1e-9 * (total.abs() > 1 ? total.abs() : 1.0);
+  var count = 0;
+  while (true) {
+    final candidate = s0Px + count * stepPx;
+    if (candidate > total + tolerance) break;
+    count++;
+  }
   if (count < 1) {
     throw ArgumentError('profile must contain at least one sample');
   }
@@ -77,7 +83,8 @@ LaneDiagnosticProfile sampleLaneDiagnosticProfile(
   final backgroundMeans = <double>[];
   final netMeans = <double>[];
   for (var i = 0; i < count; i++) {
-    final s = s0Px + i * stepPx;
+    final rawS = s0Px + i * stepPx;
+    final s = rawS > total ? total : rawS;
     final y = _yAtArcLength(centerlinePx, cumulative, s)
         .round()
         .clamp(0, gray.height - 1);
