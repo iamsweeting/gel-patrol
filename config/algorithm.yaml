@@ -1,18 +1,6 @@
 algo_version: "0.1"
 schema_version: "2.0"
 params:
-  band_threshold_sigma:
-    value: 3.0
-    status: uncalibrated
-    calibration_gel_ids: []
-  min_band_height_px:
-    value: 3
-    status: uncalibrated
-    calibration_gel_ids: []
-  min_band_width_ratio:
-    value: 40
-    status: uncalibrated
-    calibration_gel_ids: []
   background_window_px:
     value: 5
     status: uncalibrated

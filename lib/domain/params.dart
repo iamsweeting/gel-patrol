@@ -87,9 +87,6 @@ class AnalysisParams {
   }) : params = Map<String, ParamValue>.unmodifiable(params);
 
   static const List<String> requiredParamKeys = <String>[
-    'band_threshold_sigma',
-    'min_band_height_px',
-    'min_band_width_ratio',
     'background_window_px',
     'r2_threshold',
     'size_unit',

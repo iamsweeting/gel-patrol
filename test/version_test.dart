@@ -5,6 +5,7 @@ import 'package:gel_patrol/domain/models/band.dart';
 import 'package:gel_patrol/domain/models/calibration.dart';
 import 'package:gel_patrol/domain/models/lane.dart';
 import 'package:gel_patrol/domain/params.dart';
+import 'package:gel_patrol/domain/parameters_snapshot.dart';
 import 'package:gel_patrol/domain/size_status_resolver.dart';
 import 'package:gel_patrol/domain/version.dart';
 
@@ -49,7 +50,7 @@ void main() {
     expect(params.backgroundWindowPx, 5);
     expect(params.sizeUnit, 'bp');
     expect(params.rfExtrapolationMargin, 0.05);
-    expect(AnalysisParams.requiredParamKeys, hasLength(60));
+    expect(AnalysisParams.requiredParamKeys, hasLength(57));
     expect(
       params.params['rf.extrapolation_margin']!.status,
       ParamStatus.uncalibrated,
@@ -392,5 +393,23 @@ void main() {
       ).sizeExtrapolated,
       isFalse,
     );
+  });
+
+  test('P5-2m 三个阶段二遗留键不再存在，保留 background_window_px/r2_threshold', () {
+    final p = realParams();
+    final snapshot = buildParametersSnapshot(p);
+    final params = snapshot['parameters'] as Map<String, Object?>;
+    for (final removed in <String>[
+      'band_threshold_sigma',
+      'min_band_height_px',
+      'min_band_width_ratio',
+    ]) {
+      expect(p.params.containsKey(removed), isFalse, reason: removed);
+      expect(params.containsKey(removed), isFalse, reason: removed);
+    }
+    for (final kept in <String>['background_window_px', 'r2_threshold']) {
+      expect(p.params.containsKey(kept), isTrue, reason: kept);
+      expect(params.containsKey(kept), isTrue, reason: kept);
+    }
   });
 }
