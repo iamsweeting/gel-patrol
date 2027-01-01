@@ -293,11 +293,15 @@ int compareMainBandCandidates(
   if (aArea != null && bArea == null) return -1;
   final area = aArea == null || bArea == null ? 0 : bArea.compareTo(aArea);
   if (area != 0) return area;
-  final height = b.peakHeight.compareTo(a.peakHeight);
-  if (height != 0) return height;
-  final upper = a.yCenter.compareTo(b.yCenter);
+  final aHeight = a.peakHeight;
+  final bHeight = b.peakHeight;
+  if (aHeight != null && bHeight != null) {
+    final height = bHeight.compareTo(aHeight);
+    if (height != 0) return height;
+  }
+  final upper = a.centerSPx.compareTo(b.centerSPx);
   if (upper != 0) return upper;
-  final id = (sampleIdA ?? '').compareTo(sampleIdB ?? '');
+  final id = a.bandId.compareTo(b.bandId);
   if (id != 0) return id;
   return 0;
 }
@@ -321,4 +325,22 @@ int? mainBandIndex(List<Band> laneBands, {String? sampleId}) {
     if (cmp < 0) best = i;
   }
   return best;
+}
+
+/// Resolve the authoritative lane main-band id without recomputing the rule.
+/// A non-null id that does not identify exactly one band in the lane is data
+/// inconsistency and must fail rather than fall back to recomputation.
+Band? mainBandForLane(Lane lane, Iterable<Band> laneBands) {
+  if (lane.role != LaneRole.sample) return null;
+  final id = lane.mainBandId;
+  if (id == null) return null;
+  final matches = laneBands
+      .where((band) => band.laneIndex == lane.index && band.bandId == id)
+      .toList(growable: false);
+  if (matches.length != 1) {
+    throw FormatException(
+      'Main band id $id not found uniquely in lane ${lane.laneId}',
+    );
+  }
+  return matches.single;
 }

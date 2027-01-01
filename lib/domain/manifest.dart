@@ -99,10 +99,7 @@ class ManifestProjector {
   static List<String> laneRow(AnalysisRun run, Lane lane) {
     final laneBands = run.bandsForLane(lane.index);
     final isSample = lane.role == LaneRole.sample;
-    final mainIndex = isSample
-        ? mainBandIndex(laneBands, sampleId: lane.sampleId)
-        : null;
-    final mainBand = mainIndex == null ? null : laneBands[mainIndex];
+    final mainBand = isSample ? mainBandForLane(lane, laneBands) : null;
     final aggregates = LaneAggregates.of(laneBands);
     final mainSize = mainBand?.sizeValue;
     final sizeStatus = mainBand?.sizeStatus ?? SizeStatus.notApplicable;

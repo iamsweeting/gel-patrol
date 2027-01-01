@@ -235,13 +235,10 @@ class ResultWriter {
     for (final lane in lanes) {
       final laneBands = run.bandsForLane(lane.index);
       final isSample = lane.role == LaneRole.sample;
-      final mainIndex = isSample
-          ? mainBandIndex(laneBands, sampleId: lane.sampleId)
-          : null;
-      final mainBand = mainIndex == null ? null : laneBands[mainIndex];
+      final mainBand = isSample ? mainBandForLane(lane, laneBands) : null;
       final aggregates = LaneAggregates.of(laneBands);
       final mainSize = mainBand?.sizeValue;
-      final mainBandId = mainBand?.bandId ?? lane.mainBandId ?? '';
+      final mainBandId = lane.mainBandId ?? '';
       rows.add(<String>[
         run.analysisId,
         run.revision.toString(),

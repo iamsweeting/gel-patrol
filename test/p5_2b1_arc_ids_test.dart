@@ -172,9 +172,11 @@ void main() {
         );
       }
       if (lane.role == LaneRole.sample) {
-        final mainIndex = run.mainBandIndexByLane[lane.index];
-        expect(mainIndex, isNotNull);
-        expect(lane.mainBandId, run.bandsForLane(lane.index)[mainIndex!].bandId);
+        expect(lane.mainBandId, isNotNull);
+        expect(
+          run.bandsForLane(lane.index).any((band) => band.bandId == lane.mainBandId),
+          isTrue,
+        );
       } else {
         expect(lane.mainBandId, isNull);
       }

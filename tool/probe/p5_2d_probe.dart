@@ -194,7 +194,10 @@ Future<void> main() async {
       stdout.writeln(
         'lane_band_counts=${laneBands.isEmpty ? 'none' : laneBands.join(',')}',
       );
-      final peakHeights = run.bands.map((band) => band.peakHeight).toList()
+      final peakHeights = run.bands
+          .map((band) => band.peakHeight)
+          .whereType<double>()
+          .toList()
         ..sort();
       final peakMedian = _median(peakHeights);
       stdout.writeln(

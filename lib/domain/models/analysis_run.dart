@@ -58,7 +58,6 @@ class AnalysisRun {
     required this.calibration,
     required this.overallStatus,
     List<String> statusReasons = const <String>[],
-    Map<int, int?> mainBandIndexByLane = const <int, int?>{},
     this.quality,
     Map<String, Object?> v04Extras = const <String, Object?>{},
   }) : analysisId = canonicalAnalysisId(
@@ -70,7 +69,6 @@ class AnalysisRun {
        lanes = List<Lane>.unmodifiable(lanes),
        bands = List<Band>.unmodifiable(bands),
        statusReasons = List<String>.unmodifiable(statusReasons),
-       mainBandIndexByLane = Map<int, int?>.unmodifiable(mainBandIndexByLane),
        v04Extras = Map<String, Object?>.unmodifiable(v04Extras) {
     if (revision < 1 || revision > 9999) {
       throw ArgumentError.value(revision, 'revision', 'must be 1..9999');
@@ -121,8 +119,6 @@ class AnalysisRun {
   final LaneStatus overallStatus;
   final List<String> statusReasons;
 
-  /// Zero-based index into the bands of that lane (in input order).
-  final Map<int, int?> mainBandIndexByLane;
   final QualityReport? quality;
 
   /// Optional data-spec v0.4 root objects supplied by the real stage-3
@@ -169,7 +165,6 @@ class AnalysisRun {
     Object? calibration = _unsetRunValue,
     LaneStatus? overallStatus,
     List<String>? statusReasons,
-    Map<int, int?>? mainBandIndexByLane,
     Object? quality = _unsetRunValue,
     Map<String, Object?>? v04Extras,
   }) => AnalysisRun(
@@ -200,7 +195,6 @@ class AnalysisRun {
         : calibration as CalibrationCurve?,
     overallStatus: overallStatus ?? this.overallStatus,
     statusReasons: statusReasons ?? this.statusReasons,
-    mainBandIndexByLane: mainBandIndexByLane ?? this.mainBandIndexByLane,
     quality: identical(quality, _unsetRunValue)
         ? this.quality
         : quality as QualityReport?,
@@ -225,13 +219,6 @@ class AnalysisRun {
               'rf_end': aggregates.rfEnd,
             };
           }(),
-        },
-    ],
-    'main_band_index': <Map<String, Object?>>[
-      for (final key in (mainBandIndexByLane.keys.toList()..sort()))
-        <String, Object?>{
-          'lane_index': key,
-          'band_index': mainBandIndexByLane[key],
         },
     ],
     'operator': operator,
@@ -266,6 +253,22 @@ class AnalysisRun {
     final rawMain =
         (json['main_band_index'] as List<Object?>?) ?? const <Object?>[];
     final rawFileName = _rawFileName(json);
+    final bands = rawBands.map(Band.fromJson).toList(growable: false);
+    final baseLanes = rawLanes.map(Lane.fromJson).toList(growable: false);
+    final legacyIndexByLane = <int, int?>{
+      for (final raw in rawMain)
+        ((raw as Map<Object?, Object?>)['lane_index'] as int):
+            (raw['band_index'] as int?),
+    };
+    final lanes = <Lane>[
+      for (var i = 0; i < baseLanes.length; i++)
+        _applyLegacyMainBandId(
+          baseLanes[i],
+          rawLanes[i],
+          bands,
+          legacyIndexByLane,
+        ),
+    ];
     return AnalysisRun(
       schemaVersion: (json['schema_version'] as String?) ?? '2.0',
       paramsCalibrationStatus: paramCalibrationStatusFromWire(
@@ -294,8 +297,8 @@ class AnalysisRun {
       rawFile: rawFileName,
       rawSha25612: _rawSha25612(json),
       unit: _requiredRootString(json, 'unit', 'size_unit'),
-      lanes: rawLanes.map(Lane.fromJson).toList(growable: false),
-      bands: rawBands.map(Band.fromJson).toList(growable: false),
+      lanes: lanes,
+      bands: bands,
       calibration: json['calibration'] == null
           ? null
           : CalibrationCurve.fromJson(
@@ -306,11 +309,6 @@ class AnalysisRun {
       statusReasons:
           ((json['status_reasons'] as List<Object?>?) ?? const <Object?>[])
               .cast<String>(),
-      mainBandIndexByLane: <int, int?>{
-        for (final raw in rawMain)
-          ((raw as Map<Object?, Object?>)['lane_index'] as int):
-              (raw['band_index'] as int?),
-      },
       quality: json['quality'] == null
           ? null
           : QualityReport.fromJson(
@@ -319,6 +317,26 @@ class AnalysisRun {
             ),
     );
   }
+}
+
+Lane _applyLegacyMainBandId(
+  Lane lane,
+  Map<String, Object?> rawLane,
+  List<Band> bands,
+  Map<int, int?> legacyIndexByLane,
+) {
+  if (rawLane['main_band_id'] != null) return lane;
+  final legacyIndex = legacyIndexByLane[lane.index];
+  if (legacyIndex == null) return lane;
+  final laneBands = bands
+      .where((band) => band.laneIndex == lane.index)
+      .toList(growable: false);
+  if (legacyIndex < 0 || legacyIndex >= laneBands.length) {
+    throw FormatException(
+      'Legacy main_band_index $legacyIndex out of range for lane ${lane.index}',
+    );
+  }
+  return lane.copyWith(mainBandId: laneBands[legacyIndex].bandId);
 }
 
 LaneStatus _laneStatusFromWire(String value) => switch (value) {

@@ -45,7 +45,6 @@ AnalysisRun sampleRun() => AnalysisRun(
   calibration: null,
   overallStatus: LaneStatus.provisional,
   statusReasons: const <String>['front_provisional'],
-  mainBandIndexByLane: const <int, int?>{1: null},
   quality: const QualityReport(
     score: 70.0,
     gateStatus: 'warn',

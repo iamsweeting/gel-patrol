@@ -139,9 +139,11 @@ void main() {
 
     // The image prints lane labels M/1/2/3; the pure-band lane labelled "3"
     // is lane_index 4 because lane_index counts the marker lane too.
-    final mainIndex = run.mainBandIndexByLane[4];
-    expect(mainIndex, isNotNull);
-    final mainBand = run.bandsForLane(4)[mainIndex!];
+    final lane4 = run.lanes.firstWhere((lane) => lane.index == 4);
+    expect(lane4.mainBandId, isNotNull);
+    final mainBand = run
+        .bandsForLane(4)
+        .firstWhere((band) => band.bandId == lane4.mainBandId);
     expect(mainBand.sizeKda, isNotNull);
     expect(mainBand.sizeBp, isNull);
     expect(mainBand.sizeKda!, inInclusiveRange(37.0, 50.0));
@@ -604,11 +606,10 @@ void main() {
       for (final lane in run.lanes) {
         final laneBands = run.bandsForLane(lane.index);
         if (lane.role == LaneRole.sample) {
-          final mainIndex = run.mainBandIndexByLane[lane.index];
-          expect(mainIndex, isNotNull, reason: name);
+          expect(lane.mainBandId, isNotNull, reason: name);
           expect(
-            lane.mainBandId,
-            laneBands[mainIndex!].bandId,
+            laneBands.where((band) => band.bandId == lane.mainBandId),
+            hasLength(1),
             reason: name,
           );
         } else {

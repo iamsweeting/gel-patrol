@@ -44,8 +44,9 @@ Future<void> main() async {
       );
       for (final lane in run.lanes) {
         final laneBands = run.bandsForLane(lane.index);
-        final mainIndex = run.mainBandIndexByLane[lane.index];
-        final mainBand = mainIndex == null ? null : laneBands[mainIndex];
+        final mainBand = lane.mainBandId == null
+            ? null
+            : laneBands.firstWhere((band) => band.bandId == lane.mainBandId);
         stdout.writeln(
           '   L${lane.index} role=${lane.role.name} id=${lane.sampleId} '
           'bands=${laneBands.length} main=${mainBand?.sizeValue} ${mainBand?.sizeStatus.wireName} '

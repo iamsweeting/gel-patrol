@@ -49,7 +49,7 @@ void main() {
     expect(json.keys, contains('assay_type'));
     expect(json.keys, contains('status_reasons'));
     expect(json.containsKey('analysisId'), isFalse);
-    expect(json['main_band_index'], isA<List<Object?>>());
+    expect(json.containsKey('main_band_index'), isFalse);
   });
 
   test('bands 按 v0.4 5.7 分列 size_bp/size_kda 与 marker_value_bp/kda；不再写通用 size_value+unit', () async {
@@ -124,7 +124,10 @@ void main() {
     expect(restored.calibration!.r2, run.calibration!.r2);
     expect(restored.calibration!.fitStatus, run.calibration!.fitStatus);
     expect(restored.paramsCalibrationStatus, run.paramsCalibrationStatus);
-    expect(restored.mainBandIndexByLane, run.mainBandIndexByLane);
+    expect(
+      restored.lanes.map((lane) => lane.mainBandId).toList(),
+      run.lanes.map((lane) => lane.mainBandId).toList(),
+    );
     final encodedBand = (decoded['bands'] as List<Object?>)
         .cast<Map<String, Object?>>()
         .firstWhere((band) => band['size_bp'] != null);
@@ -320,4 +323,41 @@ void main() {
       ..remove('parameters_snapshot_sha256');
     expect(() => AnalysisRun.fromJson(missing), throwsFormatException);
   });
+
+  test('P5-2l fromJson 兼容旧根 main_band_index：仅当 lane 缺 main_band_id 时回填 band_id', () async {
+    final run = await makeRun();
+    final base = run.toJson();
+    final rawLanes = (base['lanes'] as List<Object?>)
+        .cast<Map<String, Object?>>();
+    final legacyLanes = <Map<String, Object?>>[];
+    final legacyMain = <Map<String, Object?>>[];
+    for (final lane in run.lanes) {
+      final raw = Map<String, Object?>.from(rawLanes[lane.index - 1])
+        ..remove('main_band_id');
+      legacyLanes.add(raw);
+      final laneBands = run.bandsForLane(lane.index);
+      final index = lane.mainBandId == null
+          ? null
+          : laneBands.indexWhere((band) => band.bandId == lane.mainBandId);
+      legacyMain.add(<String, Object?>{
+        'lane_index': lane.index,
+        'band_index': index == null || index < 0 ? null : index,
+      });
+    }
+    final legacy = <String, Object?>{
+      ...base,
+      'lanes': legacyLanes,
+      'main_band_index': legacyMain,
+    };
+    final restored = AnalysisRun.fromJson(legacy);
+    for (var i = 0; i < run.lanes.length; i++) {
+      expect(
+        restored.lanes[i].mainBandId,
+        run.lanes[i].mainBandId,
+        reason: run.lanes[i].laneId,
+      );
+    }
+    expect(restored.toJson().containsKey('main_band_index'), isFalse);
+  });
+
 }

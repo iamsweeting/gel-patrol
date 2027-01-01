@@ -181,7 +181,7 @@ class Band {
   /// Null only when [quantStatus] is `invalid`; such a band contributes to
   /// neither its lane's area total nor the relative-percent denominator.
   final double? areaAu;
-  final double peakHeight;
+  final double? peakHeight;
 
   /// Sample size from the calibration curve; null when not calculable.
   final double? sizeValue;
@@ -228,7 +228,7 @@ class Band {
     Object? integrationStartSPx = _unsetBand,
     Object? integrationEndSPx = _unsetBand,
     Object? areaAu = _unsetBand,
-    double? peakHeight,
+    Object? peakHeight = _unsetBand,
     Object? sizeValue = _unsetBand,
     String? unit,
     SizeStatus? sizeStatus,
@@ -260,7 +260,9 @@ class Band {
         ? this.integrationEndSPx
         : integrationEndSPx as double,
     areaAu: identical(areaAu, _unsetBand) ? this.areaAu : areaAu as double?,
-    peakHeight: peakHeight ?? this.peakHeight,
+    peakHeight: identical(peakHeight, _unsetBand)
+        ? this.peakHeight
+        : peakHeight as double?,
     sizeValue: identical(sizeValue, _unsetBand)
         ? this.sizeValue
         : sizeValue as double?,
@@ -361,7 +363,7 @@ class Band {
           ?.toDouble(),
       integrationEndSPx: (json['integration_end_s_px'] as num?)?.toDouble(),
       areaAu: (json['area_au'] as num?)?.toDouble(),
-      peakHeight: (json['peak_height'] as num).toDouble(),
+      peakHeight: (json['peak_height'] as num?)?.toDouble(),
       sizeValue: sizeValue,
       unit: unit,
       sizeStatus: sizeStatusFromWire(json['size_status'] as String),

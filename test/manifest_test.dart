@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gel_patrol/domain/manifest.dart';
 import 'package:gel_patrol/domain/models/analysis_run.dart';
+import 'package:gel_patrol/processor/result_writer.dart';
 
 import 'test_helpers.dart';
 
@@ -185,4 +186,42 @@ void main() {
       );
     }
   });
+
+  test('P5-2l manifest 与 DATA CSV 的 main_band 投影均来自 lane.mainBandId', () async {
+    final appHome = await tempAppHome();
+    final run = await runAnalyze(appHome);
+    final dataLines = ResultWriter.encodeDataCsv(run)
+        .split('\n')
+        .where((line) => line.isNotEmpty)
+        .toList();
+    final dataHeader = dataLines.first.split(',');
+    final dataByLaneId = <String, List<String>>{
+      for (final line in dataLines.skip(1))
+        line.split(',')[dataHeader.indexOf('lane_id')]: line.split(','),
+    };
+    for (final lane in run.lanes) {
+      final manifestRow = ManifestProjector.laneRow(run, lane);
+      final dataRow = dataByLaneId[lane.laneId]!;
+      expect(
+        dataRow[dataHeader.indexOf('main_band_id')],
+        lane.mainBandId ?? '',
+        reason: lane.laneId,
+      );
+      const pairs = <(String, String)>[
+        ('main_band_size_value', 'main_band_size_value'),
+        ('main_band_size_unit', 'main_band_size_unit'),
+        ('relative_percent', 'main_band_relative_percent'),
+        ('size_status', 'size_status'),
+        ('quant_status', 'quant_status'),
+      ];
+      for (final pair in pairs) {
+        expect(
+          manifestRow[kManifestColumns.indexOf(pair.$1)],
+          dataRow[dataHeader.indexOf(pair.$2)],
+          reason: '${lane.laneId} ${pair.$1}',
+        );
+      }
+    }
+  });
+
 }

@@ -6,15 +6,19 @@ import 'package:gel_patrol/domain/quant.dart';
 Band band({
   int laneIndex = 2,
   double? area = 100,
-  double peak = 100,
+  double? peak = 100,
   double y = 200,
+  double? centerS,
+  String? bandId,
   SizeStatus sizeStatus = SizeStatus.interpolated,
   QuantStatus quantStatus = QuantStatus.valid,
 }) => Band(
   laneIndex: laneIndex,
+  bandId: bandId,
   yTop: y - 5,
   yBottom: y + 5,
   yCenter: y,
+  centerSPx: centerS,
   rf: 0.5,
   areaAu: area,
   peakHeight: peak,
@@ -199,25 +203,35 @@ void main() {
     );
   });
 
-  test('主带并列时按峰高、迁移更靠上（较小 y/center_s）、sample_id 依次打破平局', () {
+  test('主带并列时按峰高、center_s_px、band_id 字典序逐级决胜', () {
     final low = band(area: 100, peak: 90, y: 200);
     final tall = band(area: 100, peak: 100, y: 100);
     expect(mainBandIndex(<Band>[low, tall]), 1); // peak height wins
 
-    final upper = band(area: 100, peak: 100, y: 100);
-    final lower = band(area: 100, peak: 100, y: 200);
-    // Third level: smaller center_s_px / smaller migration-axis y wins.
+    // Peak height is compared only when both are non-null; otherwise skip.
+    final noPeak = band(area: 100, peak: null, centerS: 100);
+    final withPeak = band(area: 100, peak: 100, centerS: 200);
+    expect(mainBandIndex(<Band>[withPeak, noPeak]), 1);
+
+    final upper = band(area: 100, peak: 100, centerS: 100);
+    final lower = band(area: 100, peak: 100, centerS: 200);
+    // Third level: smaller center_s_px wins, regardless of y.
     expect(mainBandIndex(<Band>[lower, upper]), 1);
     expect(mainBandIndex(<Band>[upper, lower]), 0);
 
     expect(
       compareMainBandCandidates(
-        band(area: 100, peak: 100, y: 200),
-        band(area: 100, peak: 100, y: 200),
-        sampleIdA: 'B',
-        sampleIdB: 'A',
+        band(area: 100, peak: 100, centerS: 200, bandId: 'L02_B02'),
+        band(area: 100, peak: 100, centerS: 200, bandId: 'L02_B01'),
       ),
-      greaterThan(0), // A ranks ahead of B on sample-id dictionary order
+      greaterThan(0), // B01 ranks ahead of B02 on band_id dictionary order
+    );
+    expect(
+      mainBandIndex(<Band>[
+        band(area: 100, peak: 100, centerS: 200, bandId: 'L02_B02'),
+        band(area: 100, peak: 100, centerS: 200, bandId: 'L02_B01'),
+      ]),
+      1,
     );
     expect(mainBandIndex(<Band>[band(area: 10), band(area: 20)]), 1);
     expect(
@@ -232,5 +246,31 @@ void main() {
       mainBandIndex(<Band>[band(area: null, quantStatus: QuantStatus.invalid)]),
       isNull,
     );
+  });
+
+  test('P5-2l lane.mainBandId 指向缺失 band 抛错；marker 道返回 null', () {
+    final good = sampleLane().copyWith(mainBandId: 'L02_B01');
+    final b = band(area: 100, bandId: 'L02_B01');
+    expect(mainBandForLane(good, <Band>[b])?.bandId, 'L02_B01');
+    final missing = good.copyWith(mainBandId: 'L02_B99');
+    expect(
+      () => mainBandForLane(missing, <Band>[b]),
+      throwsFormatException,
+    );
+    final marker = Lane(
+      index: 2,
+      xLeft: 10,
+      xRight: 20,
+      xCenter: 15,
+      role: LaneRole.marker,
+      sampleId: null,
+      bandCount: 0,
+      centerlinePx: const <List<double>>[
+        <double>[15, 0],
+        <double>[15, 100],
+      ],
+      mainBandId: 'L02_B01',
+    );
+    expect(mainBandForLane(marker, <Band>[b]), isNull);
   });
 }

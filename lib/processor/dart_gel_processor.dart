@@ -723,7 +723,6 @@ class DartGelProcessor implements GelProcessor {
     }
     bands = assignRelativePercentages(lanes: lanes, bands: bands);
 
-    final mainBandIndexes = <int, int?>{};
     final mainBandIds = <int, String?>{};
     for (final lane in lanes) {
       final laneBands = bands
@@ -734,12 +733,10 @@ class DartGelProcessor implements GelProcessor {
           laneBands,
           sampleId: lane.sampleId,
         );
-        mainBandIndexes[lane.index] = index;
         mainBandIds[lane.index] = index == null
             ? null
             : laneBands[index].bandId;
       } else {
-        mainBandIndexes[lane.index] = null;
         mainBandIds[lane.index] = null;
       }
     }
@@ -840,7 +837,6 @@ class DartGelProcessor implements GelProcessor {
       calibration: curve,
       overallStatus: overallStatus,
       statusReasons: reasons.toList(growable: false),
-      mainBandIndexByLane: mainBandIndexes,
       quality: quality,
       v04Extras: v04Extras,
     );
