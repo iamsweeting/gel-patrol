@@ -1,9 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:crypto/crypto.dart';
 import 'package:yaml/yaml.dart';
 
+import 'jcs.dart';
 import 'version.dart';
 
 enum ParamStatus { uncalibrated, calibrated }
@@ -153,7 +153,7 @@ class AnalysisParams {
   final String schemaVersion;
   final Map<String, ParamValue> params;
 
-  /// First 16 lowercase hex chars of SHA-256 over canonical YAML text.
+  /// Full 64-char lowercase SHA-256 of the parsed config under JCS.
   final String configSha256;
 
   factory AnalysisParams.loadFromFile(String path) {
@@ -229,11 +229,15 @@ class AnalysisParams {
         );
       }
     }
-    final canonical = canonicalizeConfig(map);
-    final hash = sha256
-        .convert(utf8.encode(canonical))
-        .toString()
-        .substring(0, 16);
+    final canonical = <String, Object?>{
+      'algo_version': algo,
+      'params': <String, Object?>{
+        for (final key in (plugin.keys.toList()..sort()))
+          key: plugin[key]!.toCanonicalMap(),
+      },
+      'schema_version': schema,
+    };
+    final hash = jcsSha256(canonical);
     return AnalysisParams(
       algoVersion: algo,
       schemaVersion: schema,
@@ -389,10 +393,7 @@ class AnalysisParams {
       },
       'schema_version': schemaVersion,
     };
-    final hash = sha256
-        .convert(utf8.encode(canonicalizeConfig(map)))
-        .toString()
-        .substring(0, 16);
+    final hash = jcsSha256(map);
     return AnalysisParams(
       algoVersion: algoVersion,
       schemaVersion: schemaVersion,

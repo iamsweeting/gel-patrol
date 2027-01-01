@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gel_patrol/domain/jcs.dart';
+import 'package:gel_patrol/domain/manifest.dart';
 import 'package:gel_patrol/domain/models/analysis_run.dart';
 
 import 'test_helpers.dart';
@@ -25,7 +27,11 @@ void main() {
       if (value is Map) {
         for (final entry in value.entries) {
           final key = entry.key as String;
-          expect(keyPattern.hasMatch(key), isTrue, reason: '$path.$key');
+          // Parameter names are dotted by data-spec §3.1; only those record
+          // keys are exempt from the snake_case naming check.
+          if (path != r'$.parameters_snapshot.parameters') {
+            expect(keyPattern.hasMatch(key), isTrue, reason: '$path.$key');
+          }
           visit(entry.value, '$path.$key');
         }
       } else if (value is List) {
@@ -277,5 +283,41 @@ void main() {
       (base['raw_image'] as Map).cast<String, Object?>(),
     )..remove('sha256');
     expect(() => AnalysisRun.fromJson(noSha), throwsFormatException);
+  });
+
+  test('P5-2k DATA 根只输出 parameters_snapshot_sha256，且等于 JCS(snapshot) 与 manifest 第8列', () async {
+    final run = await makeRun();
+    final json = run.toJson();
+    expect(json.containsKey('params_snapshot_sha256'), isFalse);
+    final sha = json['parameters_snapshot_sha256'] as String;
+    expect(sha, run.paramsSnapshotSha256);
+    expect(sha, matches(RegExp(r'^[0-9a-f]{64}$')));
+    expect(sha, jcsSha256(json['parameters_snapshot']));
+    expect(ManifestProjector.runRow(run)[7], sha);
+    final snapshot = json['parameters_snapshot'] as Map<String, Object?>;
+    expect(snapshot['config_sha256'], hasLength(64));
+    expect(snapshot['ladder_library_sha256'], hasLength(64));
+  });
+
+  test('P5-2k fromJson：parameters_snapshot_sha256 优先，旧 params_snapshot_sha256 回退，皆缺抛错', () async {
+    final run = await makeRun();
+    final base = run.toJson();
+    final newValue = base['parameters_snapshot_sha256'] as String;
+
+    final both = Map<String, Object?>.from(base)
+      ..['params_snapshot_sha256'] = 'legacy-value';
+    expect(AnalysisRun.fromJson(both).paramsSnapshotSha256, newValue);
+
+    final legacy = Map<String, Object?>.from(base)
+      ..remove('parameters_snapshot_sha256')
+      ..['params_snapshot_sha256'] = '0123456789abcdef';
+    expect(
+      AnalysisRun.fromJson(legacy).paramsSnapshotSha256,
+      '0123456789abcdef',
+    );
+
+    final missing = Map<String, Object?>.from(base)
+      ..remove('parameters_snapshot_sha256');
+    expect(() => AnalysisRun.fromJson(missing), throwsFormatException);
   });
 }

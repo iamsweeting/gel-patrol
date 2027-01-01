@@ -1,7 +1,3 @@
-import 'dart:convert';
-
-import 'package:crypto/crypto.dart';
-
 import '../domain/ladders.dart';
 import '../domain/arc_projection.dart';
 import '../domain/calibration_builder.dart';
@@ -13,6 +9,7 @@ import '../domain/models/lane.dart';
 import '../domain/models/quality.dart';
 import '../domain/naming.dart';
 import '../domain/params.dart';
+import '../domain/parameters_snapshot.dart';
 import '../domain/quant.dart';
 import '../domain/size_status_resolver.dart';
 import '../domain/version.dart';
@@ -348,34 +345,8 @@ class DartGelProcessor implements GelProcessor {
     final rect = session.rectified;
     final normalized = session.normalized;
     final quad = session.quad;
-    final canonicalParams = params.canonicalText();
-    final configFullSha = sha256.convert(utf8.encode(canonicalParams)).toString();
-    final ladderCanonical = jsonEncode(<Object?>[
-      for (final ladder in kBuiltinLadders)
-        <String, Object?>{
-          'bands_top_to_bottom': ladder.bandsTopToBottom,
-          'id': ladder.id,
-          'unit': ladder.unit,
-        },
-    ]);
-    final ladderSha = sha256.convert(utf8.encode(ladderCanonical)).toString();
-    final sortedKeys = params.params.keys.toList()..sort();
-    final snapshot = <String, Object?>{
-      'algorithm_version': params.algoVersion,
-      'config_sha256': configFullSha,
-      'ladder_library_sha256': ladderSha,
-      'parameters': <String, Object?>{
-        for (final key in sortedKeys)
-          key: <String, Object?>{
-            'calibration_gel_ids': params.params[key]!.calibrationGelIds,
-            'status': params.params[key]!.status.wireName,
-            'value': params.params[key]!.value,
-          },
-      },
-    };
-    final snapshotSha = sha256
-        .convert(utf8.encode(_canonicalJson(snapshot)))
-        .toString();
+    final snapshot = buildParametersSnapshot(params);
+    final snapshotSha = parametersSnapshotSha256(snapshot);
     final polygon = quad == null
         ? <List<double>>[
             <double>[0, 0],
@@ -828,6 +799,25 @@ class DartGelProcessor implements GelProcessor {
 
     final analyzedAt = formatIso8601WithOffset(_clock());
     final version = AlgorithmVersion.parse(params.algoVersion);
+    final v04Extras = _buildV04Extras(
+      session: session,
+      params: params,
+      lanes: lanes,
+      bands: bands,
+      assayType: assayType,
+      effectiveUnit: effectiveUnit,
+      ladderId: curve?.ladderId,
+      ignoredLadders: calibrationResult.ignored,
+      assayInferredFromLadder: assayInferredFromLadder,
+      calibrationGateWarnings: calibrationResult.gateWarnings,
+      calibrationRejected: calibrationRejected,
+      calibrationRejectionCodes: calibrationRejectionCodes,
+      batchId: meta.batch,
+      analyzedAt: analyzedAt,
+      runReasons: reasons.toList(growable: false),
+    );
+    final snapshotSha =
+        v04Extras['parameters_snapshot_sha256'] as String;
     final draft = AnalysisRun(
       analysisId:
           '${session.raw.baseName}_${FileNaming.versionLabel(version.major, version.minor)}_r0001',
@@ -841,7 +831,7 @@ class DartGelProcessor implements GelProcessor {
       assayInput: meta.assay,
       algoVersion: params.algoVersion,
       revision: 1,
-      paramsSnapshotSha256: params.configSha256,
+      paramsSnapshotSha256: snapshotSha,
       rawFile: session.raw.fileName,
       rawSha25612: session.raw.sha256.substring(0, 12),
       unit: effectiveUnit,
@@ -852,23 +842,7 @@ class DartGelProcessor implements GelProcessor {
       statusReasons: reasons.toList(growable: false),
       mainBandIndexByLane: mainBandIndexes,
       quality: quality,
-      v04Extras: _buildV04Extras(
-        session: session,
-        params: params,
-        lanes: lanes,
-        bands: bands,
-        assayType: assayType,
-        effectiveUnit: effectiveUnit,
-        ladderId: curve?.ladderId,
-        ignoredLadders: calibrationResult.ignored,
-        assayInferredFromLadder: assayInferredFromLadder,
-        calibrationGateWarnings: calibrationResult.gateWarnings,
-        calibrationRejected: calibrationRejected,
-        calibrationRejectionCodes: calibrationRejectionCodes,
-        batchId: meta.batch,
-        analyzedAt: analyzedAt,
-        runReasons: reasons.toList(growable: false),
-      ),
+      v04Extras: v04Extras,
     );
     final report = await writer.write(run: draft, gelForAnnotation: null);
     return draft.copyWith(
@@ -878,28 +852,4 @@ class DartGelProcessor implements GelProcessor {
           '${session.raw.baseName}_${FileNaming.versionLabel(version.major, version.minor)}_${FileNaming.revisionLabel(report.revision)}',
     );
   }
-}
-
-String _canonicalJson(Object? value) {
-  if (value is Map) {
-    final keys = value.keys.map((key) => key.toString()).toList()..sort();
-    final sorted = <String, Object?>{};
-    for (final key in keys) {
-      sorted[key] = value[key];
-    }
-    final buffer = StringBuffer('{');
-    for (var i = 0; i < keys.length; i++) {
-      if (i > 0) buffer.write(',');
-      buffer
-        ..write(jsonEncode(keys[i]))
-        ..write(':')
-        ..write(_canonicalJson(sorted[keys[i]]));
-    }
-    buffer.write('}');
-    return buffer.toString();
-  }
-  if (value is List) {
-    return '[${value.map(_canonicalJson).join(',')}]';
-  }
-  return jsonEncode(value);
 }

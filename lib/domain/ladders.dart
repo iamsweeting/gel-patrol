@@ -16,6 +16,7 @@ class LadderDefinition {
     required this.bandsTopToBottom,
     required this.minAnchors,
     this.allowMissingBands = false,
+    this.profileVersion = 1,
   });
 
   final String id;
@@ -32,6 +33,10 @@ class LadderDefinition {
   /// bands (the 13-band GeneRuler has unresolved low-size bands at this
   /// rectification scale). Sparse labelled ladders must match all slots.
   final bool allowMissingBands;
+
+  /// Semantic ladder-profile version. Display names / interface order are
+  /// deliberately excluded from semantic hashes.
+  final int profileVersion;
 
   int get bandCount => bandsTopToBottom.length;
   int get knownCount =>

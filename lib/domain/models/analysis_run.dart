@@ -238,7 +238,6 @@ class AnalysisRun {
     'overall_status': overallStatus.wireName,
     'params_calibration_status': paramsCalibrationStatus.wireName,
     'parent_revision': parentRevision,
-    'params_snapshot_sha256': paramsSnapshotSha256,
     'quality': quality?.toJson(),
     'revision': revision,
     'schema_version': schemaVersion,
@@ -255,6 +254,8 @@ class AnalysisRun {
         'file_name': rawFile,
         'sha256': rawSha25612,
       },
+    if (!v04Extras.containsKey('parameters_snapshot_sha256'))
+      'parameters_snapshot_sha256': paramsSnapshotSha256,
   };
 
   factory AnalysisRun.fromJson(Map<String, Object?> json) {
@@ -285,7 +286,11 @@ class AnalysisRun {
       ),
       revision: json['revision'] as int,
       parentRevision: json['parent_revision'] as int?,
-      paramsSnapshotSha256: json['params_snapshot_sha256'] as String,
+      paramsSnapshotSha256: _requiredRootString(
+        json,
+        'parameters_snapshot_sha256',
+        'params_snapshot_sha256',
+      ),
       rawFile: rawFileName,
       rawSha25612: _rawSha25612(json),
       unit: _requiredRootString(json, 'unit', 'size_unit'),

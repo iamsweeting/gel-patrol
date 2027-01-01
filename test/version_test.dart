@@ -54,7 +54,7 @@ void main() {
       params.params['rf.extrapolation_margin']!.status,
       ParamStatus.uncalibrated,
     );
-    expect(params.configSha256, matches(RegExp(r'^[0-9a-f]{16}$')));
+    expect(params.configSha256, matches(RegExp(r'^[0-9a-f]{64}$')));
     expect(params.allCalibrated, isFalse);
   });
 

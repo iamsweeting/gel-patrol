@@ -14,6 +14,7 @@ import '../domain/calibration_builder.dart';
 import '../domain/ladders.dart';
 import '../domain/naming.dart';
 import '../domain/params.dart';
+import '../domain/parameters_snapshot.dart';
 import '../domain/quant.dart';
 import '../domain/size_status_resolver.dart';
 import '../domain/version.dart';
@@ -383,6 +384,8 @@ class FakeGelProcessor implements GelProcessor {
     final rawInfo = _fixture['raw'] as Map<String, dynamic>;
     final revisionLabel = FileNaming.revisionLabel(1);
     final version = AlgorithmVersion.parse(params.algoVersion);
+    final parametersSnapshot = buildParametersSnapshot(params);
+    final snapshotSha = parametersSnapshotSha256(parametersSnapshot);
     final draft = AnalysisRun(
       analysisId:
           '${parsedRaw.base}_${FileNaming.versionLabel(version.major, version.minor)}_$revisionLabel',
@@ -397,7 +400,7 @@ class FakeGelProcessor implements GelProcessor {
           : 'nucleic_acid_agarose',
       algoVersion: params.algoVersion,
       revision: 1,
-      paramsSnapshotSha256: params.configSha256,
+      paramsSnapshotSha256: snapshotSha,
       rawFile: parsedRaw.fileName,
       rawSha25612: rawInfo['sha256_12'] as String,
       unit: params.sizeUnit,
@@ -408,6 +411,10 @@ class FakeGelProcessor implements GelProcessor {
       statusReasons: reasons.toList(growable: false),
       mainBandIndexByLane: mainBandIndexes,
       quality: quality,
+      v04Extras: <String, Object?>{
+        'parameters_snapshot': parametersSnapshot,
+        'parameters_snapshot_sha256': snapshotSha,
+      },
     );
 
     final report = await writer.write(run: draft, gelForAnnotation: gel);
