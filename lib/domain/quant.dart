@@ -277,16 +277,10 @@ List<Band> assignRelativePercentages({
 
 /// Negative means [a] ranks ahead of [b] as the main-band candidate.
 ///
-/// Order: larger area, larger peak height, lower y center (larger y),
-/// lexicographically smaller sample id. The sample-id key is included for
-/// callers comparing candidates from different lanes; within one lane it is
-/// necessarily equal.
-int compareMainBandCandidates(
-  Band a,
-  Band b, {
-  String? sampleIdA,
-  String? sampleIdB,
-}) {
+/// Order: larger numeric area (null area is excluded by [mainBandIndex]),
+/// larger peak height only when both heights are non-null, smaller
+/// [Band.centerSPx], then lexicographically smaller [Band.bandId].
+int compareMainBandCandidates(Band a, Band b) {
   final aArea = a.areaAu;
   final bArea = b.areaAu;
   if (aArea == null && bArea != null) return 1;
@@ -307,7 +301,7 @@ int compareMainBandCandidates(
 }
 
 /// Zero-based index of the main band among [laneBands], or null for no bands.
-int? mainBandIndex(List<Band> laneBands, {String? sampleId}) {
+int? mainBandIndex(List<Band> laneBands) {
   if (laneBands.isEmpty) return null;
   int? best;
   for (var i = 0; i < laneBands.length; i++) {
@@ -316,12 +310,7 @@ int? mainBandIndex(List<Band> laneBands, {String? sampleId}) {
       best = i;
       continue;
     }
-    final cmp = compareMainBandCandidates(
-      laneBands[i],
-      laneBands[best],
-      sampleIdA: sampleId,
-      sampleIdB: sampleId,
-    );
+    final cmp = compareMainBandCandidates(laneBands[i], laneBands[best]);
     if (cmp < 0) best = i;
   }
   return best;

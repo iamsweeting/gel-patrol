@@ -469,6 +469,13 @@ class Lane {
       final allNull = profileKeys.every((key) => json[key] == null);
       if (!allNull) diagnosticProfile = LaneDiagnosticProfile.fromJson(json);
     }
+    final rawMainBandId = json['main_band_id'];
+    if (rawMainBandId != null &&
+        (rawMainBandId is! String || rawMainBandId.isEmpty)) {
+      throw const FormatException(
+        'Lane.main_band_id must be a non-empty band_id or null',
+      );
+    }
     return Lane(
       index: json['lane_index'] as int,
       xLeft: (json['left_x_px'] as num).toDouble(),
@@ -483,7 +490,7 @@ class Lane {
       sampleIdStatus: sampleIdStatusFromWire(json['sample_id_status'] as String),
       frontSource: frontSourceFromWire((json['front_source'] as String?) ?? 'auto'),
       centerlinePx: centerline,
-      mainBandId: json['main_band_id'] as String?,
+      mainBandId: rawMainBandId as String?,
       topRefY: centerline.first[1],
       dyeFrontY: centerline.last[1],
       statusReasons: ((json['status_reasons'] as List<Object?>?) ?? const <Object?>[]).cast<String>(),

@@ -338,10 +338,7 @@ class FakeGelProcessor implements GelProcessor {
           .where((band) => band.laneIndex == lane.index)
           .toList();
       if (lane.role == LaneRole.sample) {
-        final index = mainBandIndex(
-          laneBands,
-          sampleId: lane.sampleId,
-        );
+        final index = mainBandIndex(laneBands);
         mainBandIds[lane.index] = index == null
             ? null
             : laneBands[index].bandId;

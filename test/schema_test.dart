@@ -360,4 +360,29 @@ void main() {
     expect(restored.toJson().containsKey('main_band_index'), isFalse);
   });
 
+
+  test('P5-2l main_band_id 空串非法：fromJson 抛 FormatException，旧 main_band_index 不绕过', () async {
+    final run = await makeRun();
+    final base = run.toJson();
+    final lanes = (base['lanes'] as List<Object?>)
+        .cast<Map<String, Object?>>();
+    final sampleIndex = lanes.indexWhere((lane) => lane['role'] == 'sample');
+    expect(sampleIndex, greaterThanOrEqualTo(0));
+    final badLanes = <Map<String, Object?>>[
+      for (final lane in lanes) Map<String, Object?>.from(lane),
+    ];
+    badLanes[sampleIndex]['main_band_id'] = '';
+    final bad = <String, Object?>{
+      ...base,
+      'lanes': badLanes,
+      'main_band_index': <Map<String, Object?>>[
+        <String, Object?>{
+          'lane_index': sampleIndex + 1,
+          'band_index': 0,
+        },
+      ],
+    };
+    expect(() => AnalysisRun.fromJson(bad), throwsFormatException);
+  });
+
 }
