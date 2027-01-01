@@ -117,6 +117,19 @@ class FileNaming {
     return 'L${laneIndex.toString().padLeft(2, '0')}';
   }
 
+  /// Parses a 1-based lane index from a lane_id (`L01`) or a band_id
+  /// (`L01_B02`). Returns null when [ref] is null or has no valid `L<digits>`
+  /// prefix. Parsing is intentionally lenient about leading zeros and a
+  /// missing two-digit minimum so legacy data remains readable.
+  static int? laneIndexFromRef(String? ref) {
+    if (ref == null) return null;
+    final lanePart = ref.contains('_') ? ref.split('_').first : ref;
+    final match = RegExp(r'^L([0-9]+)$').firstMatch(lanePart);
+    if (match == null) return null;
+    final value = int.tryParse(match.group(1)!);
+    return (value != null && value >= 1) ? value : null;
+  }
+
   /// Stable band ID for one revision: `<lane_id>_B<at least two digits>`.
   /// [bandOrdinal] is the 1-based top-to-bottom order within that lane.
   static String bandId({

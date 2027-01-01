@@ -283,7 +283,6 @@ class Band {
   Map<String, Object?> toJson() => <String, Object?>{
     'band_id': bandId,
     'lane_id': laneId,
-    'lane_index': laneIndex,
     'y_top_px': yTop,
     'y_bottom_px': yBottom,
     'y_center_px': yCenter,
@@ -346,8 +345,18 @@ class Band {
                     ? MarkerMatchStatus.unmatched
                     : MarkerMatchStatus.notMarker))
         : markerMatchStatusFromWire(json['marker_match_status'] as String);
+    final legacyLaneIndex =
+        json['lane_index'] is int ? json['lane_index'] as int : null;
+    final parsedLaneIndex = legacyLaneIndex ??
+        FileNaming.laneIndexFromRef(json['lane_id'] as String?) ??
+        FileNaming.laneIndexFromRef(json['band_id'] as String?);
+    if (parsedLaneIndex == null) {
+      throw const FormatException(
+        'Band requires lane_index or a parseable lane_id/band_id',
+      );
+    }
     return Band(
-      laneIndex: json['lane_index'] as int,
+      laneIndex: parsedLaneIndex,
       laneId: json['lane_id'] as String?,
       bandId: json['band_id'] as String?,
       yTop: (json['y_top_px'] as num).toDouble(),

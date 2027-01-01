@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gel_patrol/domain/jcs.dart';
 import 'package:gel_patrol/domain/manifest.dart';
 import 'package:gel_patrol/domain/models/analysis_run.dart';
+import 'package:gel_patrol/domain/models/band.dart';
+import 'package:gel_patrol/domain/naming.dart';
 
 import 'test_helpers.dart';
 
@@ -383,6 +385,62 @@ void main() {
       ],
     };
     expect(() => AnalysisRun.fromJson(bad), throwsFormatException);
+  });
+
+
+  test('P5-2n band 新输出不含 lane_index，旧 lane_index 优先且新引用可回退', () async {
+    final run = await makeRun();
+    final jsonBands = (run.toJson()['bands'] as List<Object?>)
+        .cast<Map<String, Object?>>();
+    expect(jsonBands, isNotEmpty);
+    for (final band in jsonBands) {
+      expect(band.containsKey('lane_index'), isFalse);
+      expect(band['lane_id'], isA<String>());
+      expect(band['lane_id'] as String, isNotEmpty);
+      expect(band['band_id'], isA<String>());
+    }
+
+    final base = Map<String, Object?>.from(jsonBands.first);
+    final legacy = Map<String, Object?>.from(base)..['lane_index'] = 7;
+    final fromLegacy = Band.fromJson(legacy);
+    expect(fromLegacy.laneIndex, 7);
+    expect(fromLegacy.toJson().containsKey('lane_index'), isFalse);
+
+    final fromLaneId = Band.fromJson(Map<String, Object?>.from(base));
+    expect(
+      fromLaneId.laneIndex,
+      FileNaming.laneIndexFromRef(base['lane_id'] as String?),
+    );
+    final onlyBandId = Map<String, Object?>.from(base)..remove('lane_id');
+    final fromBandId = Band.fromJson(onlyBandId);
+    expect(
+      fromBandId.laneIndex,
+      FileNaming.laneIndexFromRef(base['band_id'] as String?),
+    );
+    expect(fromBandId.laneId, isNotEmpty);
+
+    final noRefs = Map<String, Object?>.from(base)
+      ..remove('lane_id')
+      ..remove('band_id');
+    expect(() => Band.fromJson(noRefs), throwsFormatException);
+    final badLane = Map<String, Object?>.from(base)
+      ..['lane_id'] = 'X01'
+      ..remove('band_id');
+    expect(() => Band.fromJson(badLane), throwsFormatException);
+    final badBand = Map<String, Object?>.from(base)
+      ..remove('lane_id')
+      ..['band_id'] = 'L0';
+    expect(() => Band.fromJson(badBand), throwsFormatException);
+  });
+
+  test('P5-2n FileNaming.laneIndexFromRef 解析 lane_id/band_id 与非法引用', () {
+    expect(FileNaming.laneIndexFromRef('L01'), 1);
+    expect(FileNaming.laneIndexFromRef('L10'), 10);
+    expect(FileNaming.laneIndexFromRef('L001'), 1);
+    expect(FileNaming.laneIndexFromRef('L01_B02'), 1);
+    expect(FileNaming.laneIndexFromRef(null), isNull);
+    expect(FileNaming.laneIndexFromRef('X1'), isNull);
+    expect(FileNaming.laneIndexFromRef('L0'), isNull);
   });
 
 }

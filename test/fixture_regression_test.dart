@@ -305,7 +305,9 @@ void main() {
       final jsonBands = (run.toJson()['bands'] as List<Object?>)
           .cast<Map<String, Object?>>();
       if (name == l02) {
-        final lane1 = jsonBands.where((b) => b['lane_index'] == 1).toList();
+        final lane1 = jsonBands
+            .where((b) => b['lane_id'] == FileNaming.laneId(1))
+            .toList();
         expect(
           lane1.where((b) => b['marker_value_bp'] != null),
           isNotEmpty,
@@ -315,7 +317,9 @@ void main() {
         final markers = <Map<String, Object?>>[
           for (final lane in run.lanes)
             if (lane.role == LaneRole.marker)
-              ...jsonBands.where((b) => b['lane_index'] == lane.index),
+              ...jsonBands.where(
+                (b) => b['lane_id'] == FileNaming.laneId(lane.index),
+              ),
         ];
         expect(
           markers.where((b) => b['marker_value_kda'] != null),
@@ -442,7 +446,15 @@ void main() {
         }
       }
       final sampleBands = bands.where((band) {
-        final laneIndex = band['lane_index'] as int;
+        final laneIndex = FileNaming.laneIndexFromRef(
+              band['lane_id'] as String?,
+            ) ??
+            FileNaming.laneIndexFromRef(band['band_id'] as String?);
+        expect(
+          laneIndex,
+          isNotNull,
+          reason: 'band must carry a parseable lane ref',
+        );
         return run.lanes.any(
           (lane) => lane.index == laneIndex && lane.role == LaneRole.sample,
         );
@@ -1235,12 +1247,13 @@ void main() {
 
   test('P5-2d T5 五图四块逐字段零变化（lanes/bands/calibration/quality canonical hash）', () {
     // P5-2i：calibration 移除 §5.8 表外键 unit，L01/L02/L03/L05 calibration canonical hash 有意更新；lanes/bands/quality 与 L04 (null) 不变
+    // P5-2n：移除 band 层 lane_index 输出，五图 bands canonical hash 有意更新；lanes/calibration/quality 与 L04 calibration(null) 不变
     const expected = <String, Map<String, String>>{
       l01: <String, String>{
         'lanes':
             '51f37671a602ce1e4f7e49b1e71cba2d11b7066e203eb2a9f66504a3375f2dfb',
         'bands':
-            '12ac3b1cb50036dd7ac4f2b49177e007850477aff82deaaecad484ff412cfc70',
+            '5eb1a2dc13ee3dbaa355b0b68f51c0aadf653106c9114eb0afbe43c953197e6a',
         'calibration':
             '0f91f34557e383154b7978cb7682d466c7b4c82952c3d614527671d54393d9bd',
         'quality':
@@ -1250,7 +1263,7 @@ void main() {
         'lanes':
             'c65192d24709dc21d164bc19587b16de1d2d532602311d3a0a15d69d00d82a99',
         'bands':
-            '0eeaf8b714c40ac5581f8f1f365dc10e4a5288d0be9d52d8cc5668d60f1cffb7',
+            'f18afe5b89c77b05ebd5112070745b1b0ad549541dff6d94cab8a20c623b8b7a',
         'calibration':
             'ddfb32881183fb599f8ee0ccca97bb177e3e9f313bf274745eb0ae3036abe7c3',
         'quality':
@@ -1260,7 +1273,7 @@ void main() {
         'lanes':
             '69e0be53b73ebfa9b73657c9d64c6ad37da8d7f6db62f39db07e5cd7c4c3fa8e',
         'bands':
-            '2069751cc9d9aba85e10c9be5aadbab9d518ae00985480ad0e659664fcf10059',
+            '9a90d742dddeb8d0a4d1603bf2dc4a483424b6833c171d398532b2be1753e9bb',
         'calibration':
             '2e4c60a0d15632e9f3a85c44dcc49528b3b5b668576fc4ddcfbed8b990a2bddd',
         'quality':
@@ -1270,7 +1283,7 @@ void main() {
         'lanes':
             '106fa54687d78aa1a2db9b7b44dd8f7c73695ab406f59593d369787dbe91c000',
         'bands':
-            'f143405d19760fbb0d9ac94f6c9d24ee102d2c3449d92e68ce4c8dcd3784bc6b',
+            '5bfdbf7d8e7b8c5b743b47ceed7d56f1c00c2105e085c17506cba8a7ee246f21',
         'calibration':
             '74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b',
         // E3 归零 resolution；仅 L04 的 quality 块变化。
@@ -1281,7 +1294,7 @@ void main() {
         'lanes':
             '2852d86cbae18b796a477b72f1ba7ec341be05fc447fada1329bb1625043cce6',
         'bands':
-            '09c2cd585c40abaa39067c5a344b4676f4195908e7cb5a591dc44a6e9240ea3b',
+            'd4db1e20a08f0063e9fca5851ff7d6055d54f6ebd7a5ab66b1dc03bb6641c141',
         'calibration':
             'b1518ba198ee1bd2acaf3d11bf05469edba370617bcce41c444bb725485a467f',
         'quality':
