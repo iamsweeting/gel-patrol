@@ -479,4 +479,23 @@ void main() {
     expect(Band.fromJson(bothMissing).peakHeight, isNull);
   });
 
+
+  test('P5-2o O4 marker_match_score 恒 null；s 字段由弧长投影提供且非空', () async {
+    final run = await makeRun();
+    final json = run.toJson();
+    final lanes = (json['lanes'] as List<Object?>)
+        .cast<Map<String, Object?>>();
+    for (final lane in lanes) {
+      expect(lane['marker_match_score'], isNull, reason: '${lane['lane_id']}');
+    }
+    final bands = (json['bands'] as List<Object?>)
+        .cast<Map<String, Object?>>();
+    for (final band in bands) {
+      expect(band['center_s_px'], isA<num>());
+      expect(band['integration_start_s_px'], isA<num>());
+      expect(band['integration_end_s_px'], isA<num>());
+      expect(band['migration_distance_px'], anyOf(isNull, isA<num>()));
+    }
+  });
+
 }

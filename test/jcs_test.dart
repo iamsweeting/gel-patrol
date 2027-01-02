@@ -71,4 +71,30 @@ void main() {
     expect(parametersSnapshotSha256(snapshot), jcsSha256(snapshot));
     expect(parametersSnapshotSha256(snapshot), hasLength(64));
   });
+
+  test('P5-2o O3 configSha256 覆盖完整 YAML 三顶层键并等于其 JCS', () {
+    final params = AnalysisParams.loadFromFile('config/algorithm.yaml');
+    final canonical = params.toCanonicalMap();
+    expect(canonical.keys.toSet(), <String>{
+      'algo_version',
+      'schema_version',
+      'params',
+    });
+    expect(params.configSha256, jcsSha256(canonical));
+    expect(params.configSha256, isNot(jcsSha256(canonical['params'])));
+  });
+
+  test('P5-2o O3 parametersSnapshotSha256 非自指且为 64 位小写 hex', () {
+    final params = AnalysisParams.loadFromFile('config/algorithm.yaml');
+    final snapshot = buildParametersSnapshot(params);
+    final hash = parametersSnapshotSha256(snapshot);
+    expect(snapshot.containsKey('parameters_snapshot_sha256'), isFalse);
+    expect(hash, matches(RegExp(r'^[0-9a-f]{64}$')));
+    final withSelf = <String, Object?>{
+      ...snapshot,
+      'parameters_snapshot_sha256': hash,
+    };
+    expect(jcsSha256(withSelf), isNot(hash));
+  });
+
 }

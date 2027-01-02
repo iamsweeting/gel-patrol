@@ -172,6 +172,8 @@ class Band {
   final double yBottom;
   final double yCenter;
   final double? rf;
+  // P5-2o: y_* 是校正图像素；以下 s 字段由中心线累计弧长投影得到
+  // （arc_projection.dart），不得把 y_* 像素值直接当作 s 值混用。
   final double centerSPx;
   final double? migrationDistancePx;
   final RfStatus rfStatus;

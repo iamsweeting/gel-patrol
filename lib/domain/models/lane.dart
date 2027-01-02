@@ -411,6 +411,7 @@ class Lane {
     'sample_id_source': sampleIdSourceWire(sampleIdSource),
     'sample_id_status': sampleIdStatusWire(sampleIdStatus),
     // GAP(P5-2c): marker auto-match score not computed yet; key is emitted as null per §5.6.
+    // 不得用标定 r2 或锚点数冒充 marker 匹配分；口径待独立裁决。
     'marker_match_score': null,
     'left_x_px': xLeft,
     'right_x_px': xRight,
