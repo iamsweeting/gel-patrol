@@ -181,6 +181,9 @@ class Band {
   /// Null only when [quantStatus] is `invalid`; such a band contributes to
   /// neither its lane's area total nor the relative-percent denominator.
   final double? areaAu;
+  // P5-2o: 读取兼容规范名 peak_height_gray8；但当前内存值仍是 prominence
+  // 显著度而非「峰中心相对背景净高度」，故输出暂保留旧名 peak_height。
+  // 净高度算法与输出键迁移随定量/P5-3 批次裁决，不得在此之前改名输出。
   final double? peakHeight;
 
   /// Sample size from the calibration curve; null when not calculable.
@@ -372,7 +375,10 @@ class Band {
           ?.toDouble(),
       integrationEndSPx: (json['integration_end_s_px'] as num?)?.toDouble(),
       areaAu: (json['area_au'] as num?)?.toDouble(),
-      peakHeight: (json['peak_height'] as num?)?.toDouble(),
+      peakHeight: ((json.containsKey('peak_height_gray8')
+              ? json['peak_height_gray8']
+              : json['peak_height']) as num?)
+          ?.toDouble(),
       sizeValue: sizeValue,
       unit: unit,
       sizeStatus: sizeStatusFromWire(json['size_status'] as String),

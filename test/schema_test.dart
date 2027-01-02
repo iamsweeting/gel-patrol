@@ -443,4 +443,40 @@ void main() {
     expect(FileNaming.laneIndexFromRef('L0'), isNull);
   });
 
+
+  test('P5-2o peak_height_gray8 读取兼容：新名优先/旧名回退/显式 null 不回退', () async {
+    final run = await makeRun();
+    final base = Map<String, Object?>.from(
+      (run.toJson()['bands'] as List<Object?>).first as Map,
+    );
+
+    final newOnly = Map<String, Object?>.from(base)
+      ..remove('peak_height')
+      ..['peak_height_gray8'] = 77.5;
+    final parsedNew = Band.fromJson(newOnly);
+    expect(parsedNew.peakHeight, 77.5);
+    expect(parsedNew.toJson().containsKey('peak_height_gray8'), isFalse);
+    expect(parsedNew.toJson()['peak_height'], 77.5);
+
+    final both = Map<String, Object?>.from(base)
+      ..['peak_height_gray8'] = 88.5
+      ..['peak_height'] = 11.0;
+    expect(Band.fromJson(both).peakHeight, 88.5);
+
+    final oldOnly = Map<String, Object?>.from(base)
+      ..remove('peak_height_gray8')
+      ..['peak_height'] = 55.5;
+    expect(Band.fromJson(oldOnly).peakHeight, 55.5);
+
+    final explicitNull = Map<String, Object?>.from(base)
+      ..['peak_height_gray8'] = null
+      ..['peak_height'] = 99.5;
+    expect(Band.fromJson(explicitNull).peakHeight, isNull);
+
+    final bothMissing = Map<String, Object?>.from(base)
+      ..remove('peak_height')
+      ..remove('peak_height_gray8');
+    expect(Band.fromJson(bothMissing).peakHeight, isNull);
+  });
+
 }
