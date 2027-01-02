@@ -11,6 +11,7 @@ import '../domain/naming.dart';
 import '../domain/params.dart';
 import '../domain/parameters_snapshot.dart';
 import '../domain/quant.dart';
+import '../domain/rf_diagnostics.dart';
 import '../domain/size_status_resolver.dart';
 import '../domain/version.dart';
 import 'annotator.dart';
@@ -441,6 +442,15 @@ class DartGelProcessor implements GelProcessor {
         );
       }
     }
+    for (final warning in rfDiagnosticWarnings(lanes, bands)) {
+      addWarning(
+        warning['code'] as String,
+        warning['severity'] as String,
+        warning['module'] as String,
+        warning['message'] as String,
+        laneId: warning['lane_id'] as String?,
+      );
+    }
     for (final ignored in ignoredLadders) {
       addWarning(
         'MULTI_LADDER_IGNORED',
@@ -670,9 +680,10 @@ class DartGelProcessor implements GelProcessor {
             sizeStatus: SizeStatus.markerAssigned,
             quantStatus: QuantStatus.notApplicable,
             relativePercent: null,
-            statusReasons: <String>[
+            statusReasons: <String>{
               if (band.statusReasons.contains('MERGED_PEAK')) 'MERGED_PEAK',
-            ],
+              ...band.statusReasons.where(kInvalidRfDiagnosticCodes.contains),
+            }.toList(growable: false),
           ),
         );
         continue;

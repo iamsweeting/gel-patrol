@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'models/band.dart';
 import 'models/lane.dart';
 import 'naming.dart';
+import 'rf_diagnostics.dart';
 
 /// Deterministic band IDs for one revision. Within each lane bands are ordered
 /// top-to-bottom by rectified y (ties: yTop, then original detection order),
@@ -67,6 +68,10 @@ Band projectBandArc(Band band, Lane lane) {
   final originS = lane.originSPx;
   final frontS = lane.frontSPx;
   final migrationDistance = originS == null ? null : centerS - originS;
+  final notCalculableReason = rfNotCalculableReason(
+    originS: originS,
+    frontS: frontS,
+  );
 
   RfStatus status;
   double? rf;
@@ -107,5 +112,11 @@ Band projectBandArc(Band band, Lane lane) {
     rfStatus: status,
     integrationStartSPx: startS,
     integrationEndSPx: endS,
+    statusReasons: <String>[
+      ...band.statusReasons,
+      if (notCalculableReason != null &&
+          !band.statusReasons.contains(notCalculableReason))
+        notCalculableReason,
+    ],
   );
 }
