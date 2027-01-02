@@ -498,4 +498,46 @@ void main() {
     }
   });
 
+
+  test('P5-2p 旧 JSON 缺 s_* 字段：当前 y 回退与显式值/显式 null 锁定', () async {
+    final run = await makeRun();
+    final base = Map<String, Object?>.from(
+      (run.toJson()['bands'] as List<Object?>).first as Map,
+    );
+    final missing = Map<String, Object?>.from(base)
+      ..remove('center_s_px')
+      ..remove('integration_start_s_px')
+      ..remove('integration_end_s_px')
+      ..remove('migration_distance_px');
+    final legacy = Band.fromJson(missing);
+    expect(legacy.centerSPx, legacy.yCenter);
+    expect(legacy.integrationStartSPx, legacy.yTop);
+    expect(legacy.integrationEndSPx, legacy.yBottom);
+    expect(legacy.migrationDistancePx, isNull);
+
+    final rewritten = legacy.toJson();
+    expect(rewritten['center_s_px'], legacy.yCenter);
+    expect(rewritten['integration_start_s_px'], legacy.yTop);
+    expect(rewritten['integration_end_s_px'], legacy.yBottom);
+
+    final explicit = Map<String, Object?>.from(missing)
+      ..['center_s_px'] = legacy.yCenter + 42.5
+      ..['integration_start_s_px'] = legacy.yTop + 7.25
+      ..['integration_end_s_px'] = legacy.yBottom - 3.5;
+    final projected = Band.fromJson(explicit);
+    expect(projected.centerSPx, legacy.yCenter + 42.5);
+    expect(projected.integrationStartSPx, legacy.yTop + 7.25);
+    expect(projected.integrationEndSPx, legacy.yBottom - 3.5);
+
+    final explicitNull = Map<String, Object?>.from(missing)
+      ..['center_s_px'] = null
+      ..['integration_start_s_px'] = null
+      ..['integration_end_s_px'] = null;
+    final nullParsed = Band.fromJson(explicitNull);
+    expect(nullParsed.centerSPx, legacy.yCenter);
+    expect(nullParsed.integrationStartSPx, legacy.yTop);
+    expect(nullParsed.integrationEndSPx, legacy.yBottom);
+    expect(nullParsed.migrationDistancePx, isNull);
+  });
+
 }

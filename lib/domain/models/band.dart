@@ -136,12 +136,20 @@ class Band {
        bandId = bandId ?? FileNaming.bandId(laneIndex: laneIndex, bandOrdinal: 1),
        // ignore: prefer_initializing_formals
        rf = rf,
+       // P5-2p legacy JSON compatibility: missing center_s_px currently falls
+       // back to rectified yCenter (pixels, not arc length); this does not
+       // mean arc projection ran. Source markers/null semantics/schema
+       // migration are deferred to a separate compatibility batch.
        centerSPx = centerSPx ?? yCenter,
        rfStatus = rfStatus ??
            (rf == null || !rf.isFinite
                ? RfStatus.notCalculable
                : RfStatus.provisional),
+       // P5-2p legacy JSON compatibility: missing integration_start_s_px
+       // currently falls back to rectified yTop (pixels, not arc length).
        integrationStartSPx = integrationStartSPx ?? yTop,
+       // P5-2p legacy JSON compatibility: missing integration_end_s_px
+       // currently falls back to rectified yBottom (pixels, not arc length).
        integrationEndSPx = integrationEndSPx ?? yBottom,
        unit = normalizeSizeUnit(unit),
        sizeStatus = _normalizeBandSizeStatus(sizeStatus),
