@@ -37,7 +37,7 @@ void _write(Object? value, StringBuffer out) {
       if (key is! String) throw const FormatException('JCS object keys must be strings');
       return key;
     }).toList();
-    keys.sort(_compareCodeUnits);
+    keys.sort(_compareUtf8Bytes);
     out.write('{');
     for (var i = 0; i < keys.length; i++) {
       if (i > 0) out.write(',');
@@ -51,15 +51,15 @@ void _write(Object? value, StringBuffer out) {
   }
 }
 
-int _compareCodeUnits(String a, String b) {
-  final aUnits = a.codeUnits;
-  final bUnits = b.codeUnits;
-  final n = aUnits.length < bUnits.length ? aUnits.length : bUnits.length;
+int _compareUtf8Bytes(String a, String b) {
+  final ua = utf8.encode(a);
+  final ub = utf8.encode(b);
+  final n = ua.length < ub.length ? ua.length : ub.length;
   for (var i = 0; i < n; i++) {
-    final diff = aUnits[i] - bUnits[i];
+    final diff = ua[i] - ub[i];
     if (diff != 0) return diff;
   }
-  return aUnits.length - bUnits.length;
+  return ua.length - ub.length;
 }
 
 String _numberToString(num value) {

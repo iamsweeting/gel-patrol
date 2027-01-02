@@ -4,7 +4,7 @@ import 'package:gel_patrol/domain/params.dart';
 import 'package:gel_patrol/domain/parameters_snapshot.dart';
 
 void main() {
-  test('P5-2k JCS：键按 UTF-16 码元排序、插入顺序无关', () {
+  test('P5-2k JCS：键按 UTF-8 字节排序、插入顺序无关', () {
     final a = <String, Object?>{
       '😀': 1,
       '\uE000': 2,
@@ -12,7 +12,15 @@ void main() {
       'A': 4,
     };
     final b = <String, Object?>{'A': 4, 'a': 3, '\uE000': 2, '😀': 1};
-    expect(canonicalizeJcs(a), '{"A":4,"a":3,"😀":1,"\uE000":2}');
+    expect(canonicalizeJcs(a), '{"A":4,"a":3,"\uE000":2,"😀":1}');
+    expect(canonicalizeJcs(a), canonicalizeJcs(b));
+    expect(jcsSha256(a), jcsSha256(b));
+  });
+
+  test('P5-2o JCS：对象键按 UTF-8 字节排序（RFC 8785），区别于 UTF-16 码元序', () {
+    final a = <String, Object?>{'😀': 1, '\uE000': 2};
+    final b = <String, Object?>{'\uE000': 2, '😀': 1};
+    expect(canonicalizeJcs(a), '{"\uE000":2,"😀":1}');
     expect(canonicalizeJcs(a), canonicalizeJcs(b));
     expect(jcsSha256(a), jcsSha256(b));
   });
